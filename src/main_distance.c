@@ -61,7 +61,6 @@ biomc2_distance_main (int argc, char **argv)
     if (success) {
       count++;
 			time1 = times (&times_buf);
-			setup_split_store_recomb_info (split);
 			spr1 = dSPR_topology_l (t2, t1, split, &(split->inodes));
 			time2 += (times (&times_buf) - time1);
 			printf ("%8d %8d %8d\n", recomb, spr1, split->rfdistance);

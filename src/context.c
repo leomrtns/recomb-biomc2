@@ -107,7 +107,8 @@ biomc2_free (void *pointer)
 }
 
 /*! Release every remaining call-owned object after successful or failed work.
- * Destructors own only their object, so bucket order has no dependencies. */
+ * Each entry owns an independent allocation or a complete dependency group,
+ * so no borrowed-object dependency crosses ledger entries. */
 static void
 release_resources (biomc2_context *context)
 {

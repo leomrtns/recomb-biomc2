@@ -8,6 +8,7 @@
  */
 
 #include "chain_data.h"
+#include <limits.h>
 
 /* Immutable labels require no initialisation step when chains start together. */
 const char *const acceptance_names[AFREQSIZE] = {
@@ -53,7 +54,6 @@ void initialize_phylogeny_idx_fixed_size (chain_data chain, int n, int nchar, do
 void ln_likelihood_moved_branches_nodata (phylogeny *p, topology t);
 void ln_likelihood_proposal_nodata (phylogeny p, topology t);
 
-void initialize_eigenvector (chain_data chain);
 
 
 chain_data
@@ -186,24 +186,19 @@ initialize_segment_chain_data (chain_data chain, nexus_alignment a, nexus_treesp
 
   chain->site_pattern = 
   (int*) biomc2_malloc (chain->nsites * sizeof (int));
-  for (i=0; i < chain->nsites; i++) chain->site_pattern[i] = i;
-  /* this function will modify nexus_alignment (shrink it to distinct patterns) */
+  /* Curupixa retains immutable raw sites while this adapter exposes compact columns. */
   store_chain_data_site_pattern (chain, a);
 
 
   chain->segment =
   (phylogeny*) biomc2_malloc (chain->n_segments * sizeof (phylogeny));
 
-  for (i=0; i < 6; i++) chain->pi[i] = 0.;
+  for (i=0; i < 4; i++) chain->pi[i] = 0.;
 
 	for (i=0; i < chain->n_segments; i++) {
 		initialize_phylogeny_idx_fixed_size (chain, i, a->nchar, site_weight, idx, &n_idx);
 		chain->segment[i] = new_phylogeny_from_nexus (a, site_weight, idx, n_idx, lik_vector_size);
 		chain->segment[i]->pi = chain->pi;
-		for (j=0; j < 4; j++) {
-			chain->segment[i]->z1[j] = chain->z1[j];
-			chain->segment[i]->z2[j] = chain->z2[j];
-		}
 	}
 	chain->topol = new_linked_topol (chain->n_segments, chain->ntax);
 	j = biomc2_rng_uniform_int (random_number, t->ntrees);
@@ -244,9 +239,6 @@ initialize_segment_equilibrium_frequencies (chain_data chain)
 		total_freq += chain->pi[i];
 	}
 	for (i=0; i < 4; i++) { chain->pi[i] /= total_freq; printf ("[ %f ] ", chain->pi[i]); }
-	chain->pi[4] = chain->pi[1] + chain->pi[3]; // PI[4] = PI_Y = PI_C + PI_T
-	chain->pi[5] = chain->pi[0] + chain->pi[2]; // PI[5] = PI_R = PI_A + PI_G
-	initialize_eigenvector (chain);
 
 	for (i=0; i < chain->n_segments; i++) {
 		chain->segment[i]->kappa = chain->hp_kappa;
@@ -281,49 +273,39 @@ initialize_poisson_chain_data (chain_data chain)
   for (i=2; i <= chain->max_distance; i++) chain->factorial[i] = chain->factorial[i-1] + log ((double)(i));
 }
 
+/*! Copy Curupixa's first-occurrence pattern identifiers back to original alignment coordinates.
+ * Library pattern weights count the original columns. Segment-specific weights
+ * are subsequently obtained by restricting this coordinate map to each segment,
+ * so repeated columns in different segments retain their own multiplicities.
+ * Character rows expose the same compact patterns to the existing tip interface. */
 void
 store_chain_data_site_pattern (chain_data chain, nexus_alignment a)
 {
-  bool equal;
-  int s1, s2, seq, lastsite = a->nchar;
-	int chunked_gain, index[a->nchar];
-
-	for (s1=0; s1 < lastsite; s1++) index[s1] = s1;
-
-	for (s1 = 0; s1 < lastsite - 1; s1++) {
-		for (s2 = s1 + 1; s2 < lastsite; s2++) {
-
-			for (equal = true, seq = 0; (equal == true) && (seq < a->ntax); seq++)
-        if (a->character[seq][s1] != a->character[seq][s2]) equal = false;
-
-			/* s1 and s2 have identical patterns */
-      if (equal == true) {
-				chain->site_pattern[index[s2]] = s1;
-				lastsite--;
-				if (s2 < lastsite) {
-					for (seq = 0; seq < a->ntax; seq++)
-						a->character[seq][s2] = a->character[seq][lastsite];
-					index[s2] = index[lastsite];
-				}
-				s2--;/* compare again, since character[][s2] now contains last site */
-			}// if (equalpattern)
-		}// for (s2)
-		chain->site_pattern[index[s1]] = s1;
-	}// for (s1)
-	chain->site_pattern[index[s1]] = s1;
-
-	chunked_gain = a->nchar - lastsite;
-
-	if (chunked_gain > 0) {
-		a->nchar -= chunked_gain;
-		for (seq = 0; seq < a->ntax; seq++) {
-			a->character[seq] =
-			(char *) biomc2_realloc ((char*) a->character[seq], (a->nchar + 1) * sizeof (char));
-			a->character[seq][a->nchar] = '\0';
-		}
-	}
+  size_t patterns = crpx_alignment_patterns (a->upstream);
+  const unsigned char *data = crpx_alignment_pattern_data (a->upstream);
+  const size_t *mapping = crpx_alignment_site_patterns (a->upstream);
+  const size_t *weights = crpx_alignment_pattern_weights (a->upstream);
+  if (!patterns || patterns > INT_MAX || !data || !mapping || !weights)
+    biomc2_error ("alignment has no usable site-pattern representation");
+  size_t total = 0;
+  for (size_t pattern = 0; pattern < patterns; pattern++) {
+    if (weights[pattern] > (size_t)chain->nsites - total)
+      biomc2_error ("alignment pattern weights exceed the original site count");
+    total += weights[pattern];
+  }
+  if (total != (size_t)chain->nsites) biomc2_error ("alignment pattern weights disagree with the original site count");
+  for (int site = 0; site < chain->nsites; site++) {
+    if (mapping[site] >= patterns) biomc2_error ("alignment site map contains an invalid pattern identifier");
+    chain->site_pattern[site] = (int)mapping[site];
+  }
+  for (int taxon = 0; taxon < a->ntax; taxon++) {
+    for (size_t pattern = 0; pattern < patterns; pattern++)
+      a->character[taxon][pattern] = (char)data[pattern * (size_t)a->ntax + (size_t)taxon];
+    a->character[taxon] = biomc2_realloc (a->character[taxon], patterns + 1);
+    a->character[taxon][patterns] = '\0';
+  }
+  a->nchar = (int)patterns;
 }
-
 
 void 
 initialize_phylogeny_idx_fixed_size (chain_data chain, int n, int nchar, double *siteweight, int *idx, int *nidx)
@@ -370,34 +352,7 @@ acceptance_probability_annealing (chain_data chain, double *acceptance, double *
   else return false;
 }
 
-void
-initialize_eigenvector (chain_data chain)
-{
 
-	chain->z1[0][0] = chain->pi[0];
-	chain->z1[0][1] = chain->pi[1];
-	chain->z1[0][2] = chain->pi[2];
-	chain->z1[0][3] = chain->pi[3];
-	chain->z1[1][0] = -chain->pi[0] * chain->pi[4];
-	chain->z1[1][1] =  chain->pi[1] * chain->pi[5];
-	chain->z1[1][2] = -chain->pi[2] * chain->pi[4];
-	chain->z1[1][3] =  chain->pi[3] * chain->pi[5];
-	chain->z1[3][0] = chain->z1[3][2] = chain->z1[2][1] = chain->z1[2][3] = 0.;
-	chain->z1[3][3] = chain->z1[2][0] = 1.;
-	chain->z1[3][1] = chain->z1[2][2] = -1.;
-
-	chain->z2[0][0] =	 chain->z2[0][1] =	chain->z2[0][2] = chain->z2[0][3] = 1.; 
-	chain->z2[1][0] = -1./chain->pi[5];
-	chain->z2[1][1] =  1./chain->pi[4];
-	chain->z2[1][2] = -1./chain->pi[5];
-	chain->z2[1][3] =  1./chain->pi[4];
-	chain->z2[3][0] =  chain->z2[3][2] = chain->z2[2][1] = chain->z2[2][3] = 0.;
-	chain->z2[3][1] = -chain->pi[3]/chain->pi[4];
-	chain->z2[3][3] =  chain->pi[1]/chain->pi[4];
-	chain->z2[2][0] =  chain->pi[2]/chain->pi[5];
-	chain->z2[2][2] = -chain->pi[0]/chain->pi[5];
-
-}
 
 void
 del_chain_data (chain_data p)

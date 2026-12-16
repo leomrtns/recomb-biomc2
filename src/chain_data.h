@@ -74,9 +74,7 @@ struct chain_data_struct
 	split_space split;
 
 	/*! \brief Base (A,G,T,C) equilibrium frequencies. */
-	double pi[6];
-	/*! \brief Eigenvectors for HKY model. */
-	double z1[4][4], z2[4][4];
+	double pi[4];
 
 	/*! \brief Prior \f$\mu_0\f$ for substitution rate (exponential). */
 	double prior_rate;

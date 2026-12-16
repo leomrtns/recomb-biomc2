@@ -100,7 +100,7 @@ biomc2 --help
 
 `--print-config` writes the resolved YAML settings before opening the alignment or trees. The configuration guide lists all keys, tuple ordering and CLI syntax. [Configuration and CLI](docs/configuration.md)
 
-The alignment uses NEXUS format with a `MATRIX` block and the `INTERLEAVE` keyword. A single block containing the whole alignment is accepted. The sampler requires at least four taxa and two aligned sites. Gaps and recognised IUPAC ambiguity codes contribute the corresponding sets of possible states.
+Curupixa reads the DNA alignment from FASTA or its supported NEXUS `DATA`/`CHARACTERS` matrix format, including quoted labels and labelled interleaved rows. The sampler requires at least four taxa and two aligned sites. Gaps and recognised IUPAC ambiguity codes contribute the corresponding sets of possible states. The adapter retains contiguous NEXUS `CHARSET` metadata and the historical `MISSING=-` convention.
 
 The tree file uses NEXUS format. Trees must be fully bifurcating, with a trifurcation permitted at the root for an unrooted representation. A rooted representation is converted to an unrooted tree internally. The sampler selects an initial tree at random if several are provided. Branch lengths, when present, determine an initial average rate. Otherwise the initial rate is estimated from the alignment.
 ### Control file
@@ -206,6 +206,10 @@ These files describe the saved posterior draws. Interpreting a weak boundary sig
 `biomc2.sprdist tree1 tree2 [dspr|rf|hdist]` compares two NEXUS sets of trees on the same labelled tips. It prints a distance histogram weighted by observed tree frequencies. The default is dSPR, which also writes candidate recombinant-leaf frequencies to `recomb_leaves.txt`.
 
 `biomc2.distance tree_file number_of_replicates` generates trees by applying random SPR moves. It reports the number applied, estimated dSPR and half the RF symmetric difference. The resulting trees are written to `spr.trees`.
+## Sampling compatibility
+
+NNI acceptance now includes the reverse/forward probability correction supplied by Curupixa. Earlier zero-correction NNI updates can be asymmetric, so saved trajectories can change with the same seed and inputs. Record both repository revisions with scientific results. [Correction and model details](docs/methods.md#metropolis-updates)
+
 ## Development checks
 `(cd build/cmake && ctest --output-on-failure)` exercises the example posterior and all three sampler metrics, including trees across the 64-bit boundary. It compares cached and full likelihoods against an independent reference calculation, including accepted and rejected proposals. With R on `PATH`, it also generates a figure.
 

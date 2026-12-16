@@ -18,10 +18,13 @@ new_phylogeny (int nchar, int ntax, int ncycles)
 {
 	phylogeny p;
 	int i;
+  (void)ncycles; /* Curupixa owns numerical proposal buffers. */
 
 	p = 
 	(phylogeny) biomc2_malloc (sizeof (struct phylogeny_struct));
-	p->nchar  = nchar;
+	p->likelihood_state = NULL;
+  p->transition_rate = p->transition_kappa = 1.;
+  p->nchar  = nchar;
 	p->ntax   = ntax;
 	p->nnodes = ((2*p->ntax) - 2);
 	p->likelihood_accepted = p->likelihood_current = p->likelihood_proposal = 0.;
@@ -35,9 +38,11 @@ new_phylogeny (int nchar, int ntax, int ncycles)
 	p->l_ptr = 
 	(node_likelihood*) biomc2_malloc ((p->nnodes - p->ntax) * sizeof (node_likelihood));
 	
-	/* allocate memory for likelihood vectors */
+	/* Leaves retain observed indicator vectors for rate initialization. Internal
+   * objects retain only compatibility selectors for mosaic ID remapping; their
+   * numerical caches are owned by the optional Curupixa session. */
 	for (i=0; i < p->ntax; i++)         p->l[i] = new_node_likelihood (p->nchar, 1); 
-	for (i=p->ntax; i < p->nnodes; i++) p->l[i] = new_node_likelihood (p->nchar, ncycles + 3); 
+	for (i=p->ntax; i < p->nnodes; i++) p->l[i] = new_node_likelihood (0, 1);
 
 	for (i=p->ntax; i < p->nnodes; i++) p->l_ptr[i - p->ntax] = p->l[i];
 
@@ -95,9 +100,11 @@ new_node_likelihood (int nchar, int ncycles)
 void 
 del_phylogeny (phylogeny p)
 {
-	int i, k, nnodes = 2*p->ntax - 2;
+	int i, k, nnodes;
 	
 	if (!p) return;
+  nnodes = 2*p->ntax - 2;
+  biomc2_likelihood_state_free (p);
 
 	if (p->l) { 
 		for (i=nnodes-1; i >=0; i--) {

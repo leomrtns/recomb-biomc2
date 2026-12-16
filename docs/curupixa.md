@@ -14,25 +14,14 @@ Curupixa contexts provide synchronised logging, sticky error state and runtime o
 
 ## Model-specific implementation
 
-The sampler's topology, incremental likelihood and proposal machinery retain the data and undo information required by the present model. Likelihood proposals modify selected conditional vectors and then commit or restore buffer links. The local unrooted SPR/NNI selection law enters the Metropolis-Hastings transition ratio. An alternative proposal kernel requires its own derivation and validation. [Statistical methods](methods.md)
+The sampler retains its mosaic, evolutionary parameters, scalar acceptance bookkeeping and existing candidate-selection law. Numerical likelihoods now use Curupixa sessions, while a stable-ID canonical-tree bridge stages topology edits. The application explicitly enables edit journals and incremental numerical banks. Curupixa's ordinary callers keep their existing defaults. Structural proposals apply the already selected unrooted move and return an inverse descriptor, retaining candidate draws while supplying explicit reverse accounting. NNI acceptance uses the corrected auxiliary Hastings factor, which can change seeded trajectories compared with earlier releases. [Session and edit lifecycles](https://github.com/leomrtns/curupixa/blob/main/docs/optional-analyses.md)
 
-The splitset distance code records candidate pruned leaves for `recomb_leaves.txt` and posterior summaries. Its assignment tie choices can affect the approximate SPR reconstruction and leaf report. Scalar distance equality alone is therefore insufficient to establish output compatibility across implementations. RF and Hdist also retain their documented biomc2 units and edge conventions. [Distance methods](methods.md)
+Alignment parsing and exact pattern compression use Curupixa. The adapter selects contiguous CHARSET capture and historical missing/gap compatibility, retains the upstream alignment and obtains original-site mappings and pattern counts. It converts upstream half-open intervals back to biomc2's existing endpoint convention. The documented CHARSET cut offset is preserved. [Coordinate conventions](partition-candidates.md)
 
-## Upstream interfaces needed for further reuse
+Distance comparisons borrow packed clades in the existing shared taxon order. Curupixa owns RF, Hdist and dSPR computation and original-taxon trace recording. The explicit `CRPX_SPR_COMPARE_DSPR_BIOMC2` policy preserves biomc2's pruning order and cached-assignment conventions. A compatibility round with no original taxa can affect the scalar distance while contributing no recorded trace step. Leaf reports consume the trace's original indices. [Distance methods](methods.md#tree-distances)
 
-Curupixa already supplies the CMake targets and installed component exports used by the three dependency modes. Further algorithm migration would benefit from the following interfaces and compatibility evidence.
+## Implemented infrastructure and proposed inference engines
 
-| Area | Required interface or evidence |
-| --- | --- |
-| Approximate SPR | Expose the pruned-tip mapping or pruning trace with documented tie handling so scalar distances and recombinant-leaf reports can be checked together. |
-| Incremental likelihood | Offer prepared partial-likelihood updates with proposal commit/rollback and ownership rules compatible with segment topology changes. |
-| Unrooted proposals | Expose selectable unrooted SPR and NNI moves with their forward/reverse proposal probabilities and explicit undo information. |
-| NEXUS compatibility | Compare quoted labels, whitespace, comments, translation blocks and malformed-input diagnostics against existing accepted biomc2 inputs before replacing its parser. |
+The edit, likelihood-session, pruning-trace and metadata interfaces are implemented upstream and available through the existing phylogenetics target. They use explicit caller-owned handles and runtime policies. The public context API and configuration defaults retain their existing entry points. [Source and method map](source-map.md)
 
-These requirements identify the contracts used by the current sampler and reports. A future migration can validate them with fixed tree pairs, likelihood reference calculations and proposal-balance tests before replacing each component. [Source and method map](source-map.md)
-
-## MIT transition and numerical compatibility
-
-The MIT transition replaces the historical GraphBase-derived local assignment implementation with Curupixa's cached solver. The selected matching among equal-cost optima can change approximate dSPR, candidate pruned leaves and the resulting MCMC trajectory. RF and scalar Hdist retain their metric definitions. A fixed 200-pair synthetic comparison found unchanged RF and Hdist throughout, changes in approximate dSPR for 24 pairs, and changes in candidate-leaf reports for 66 pairs. These figures describe that comparison set. Record the application and Curupixa revisions with analyses.
-
-The line reader is a new stdio implementation preserving its existing CR, LF, final-line and buffer-ownership contract. Historical CvsGui credit is retained in `THANKS`. Dependency licences and incorporated-component notices remain installed with the corresponding libraries.
+The Viterbi, forward–backward, neighbouring-rate and candidate-grid designs remain proposals in the development tutorials. The new primitives support further implementation and validation of those designs. End-to-end acceleration still depends on topology staging, mapping and the numerical dependency closure. Whole-adjacency validation can cost linear time even when a numerical trial touches fewer nodes. [Inference alternatives](inference-alternatives.md) · [Candidate partitions](partition-candidates.md)

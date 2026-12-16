@@ -25,7 +25,6 @@ configure_file(cmake/config.h.in generated/biomc2_config.h @ONLY)
 
 set(biomc2_common_sources
   src/bipartition.c
-  src/assignment.c
   src/biomc2.c
   src/biomc2_rng.c
   src/hashtable.c
@@ -33,8 +32,7 @@ set(biomc2_common_sources
   src/nexus_alignment.c
   src/nexus_tree.c
   src/topology.c
-  src/topology_distance.c
-  src/topology_split_partition.c)
+  src/topology_distance.c)
 set(biomc2_sampler_sources
   src/spr.c
   src/phylogeny.c
@@ -59,6 +57,7 @@ add_library(biomc2_library
   ${biomc2_sampler_sources}
   ${biomc2_summary_sources}
   src/context.c
+  src/curupixa_bridge.c
   src/main.c
   src/main_summary.c
   src/main_distance.c
@@ -171,8 +170,21 @@ if(BUILD_TESTING)
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
   add_executable(biomc2_context_check tests/context_check.c)
   target_link_libraries(biomc2_context_check PRIVATE biomc2::biomc2 Threads::Threads)
+  if(NOT BUILD_SHARED_LIBS AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+      AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_definitions(biomc2_context_check PRIVATE BIOMC2_TEST_WRAP_RECOVERY)
+    target_link_options(biomc2_context_check PRIVATE
+      -Wl,--wrap=crpx_likelihood_session_evaluate -Wl,--wrap=crpx_tree_proposal_apply)
+  endif()
   add_test(NAME biomc2_context
     COMMAND biomc2_context_check
       "${CMAKE_CURRENT_SOURCE_DIR}/example/paup.tre"
       "${CMAKE_CURRENT_SOURCE_DIR}/example/paup.nexus")
+  add_executable(biomc2_alignment_check tests/alignment_check.c)
+  target_link_libraries(biomc2_alignment_check PRIVATE biomc2::biomc2)
+  target_include_directories(biomc2_alignment_check PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/generated")
+  add_test(NAME biomc2_alignment COMMAND biomc2_alignment_check)
+  set_tests_properties(biomc2_alignment PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 endif()

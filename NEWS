@@ -1,5 +1,14 @@
 Unreleased
 
+Curupixa now supplies alignment parsing and pattern compression, packed tree
+comparisons, canonical structural edits and incremental likelihood sessions.
+The application opts into journals and caches; upstream defaults remain off.
+The previous dSPR scalar and reported-taxon choices are retained through an
+explicit compatibility policy. Recovery owns dependent objects as one group.
+Inner NNI updates now include their auxiliary Hastings correction. This and
+numerical/layout changes can change seeded trajectories. Compound split/merge
+proposal accounting and topology-prior normalization remain model questions.
+
 The application source and documentation use the MIT License.
 The former local assignment implementation is replaced by Curupixa's cached
 solver. Different optimal assignment ties can change approximate dSPR values,

@@ -27,6 +27,8 @@ new_topology (int nleaves)
 
   tree = 
   (topology) biomc2_malloc (sizeof (struct topology_struct));
+  tree->proposal_state = NULL;
+  tree->proposal_log_hastings = 0.;
   tree->nleaves = nleaves;
   tree->nnodes  = 2*nleaves - 2;
   tree->root = NULL;
@@ -68,6 +70,7 @@ void
 del_topology (topology tree) 
 {
   if (tree) {
+    biomc2_proposal_state_free (tree);
     if (tree->nodelist) {
       int i;
       for (i=tree->nnodes-1; i >=0; i--) {

@@ -12,6 +12,47 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef BIOMC2_TEST_WRAP_RECOVERY
+#include <curupixa/likelihood_session.h>
+#include <curupixa/topology_randomise.h>
+
+enum recovery_failure { RECOVERY_NONE, RECOVERY_LIKELIHOOD, RECOVERY_PROPOSAL };
+static _Thread_local enum recovery_failure recovery_failure;
+static _Thread_local bool recovery_injected;
+
+crpx_status __real_crpx_likelihood_session_evaluate (crpx_likelihood_session *, const crpx_substitution_model *,
+    const crpx_likelihood_options *, crpx_tree_edit *, double *);
+crpx_status __real_crpx_tree_proposal_apply (crpx_tree_edit *, crpx_tree_proposal_kind, crpx_node_id,
+    crpx_node_id, crpx_node_id, crpx_tree_proposal_workspace *, crpx_tree_proposal_info *);
+
+/* Report an error only after the actual operation succeeds, leaving its
+ * numerical trial or tree edit live for the context's recovery ledger. */
+crpx_status
+__wrap_crpx_likelihood_session_evaluate (crpx_likelihood_session *session, const crpx_substitution_model *model,
+    const crpx_likelihood_options *options, crpx_tree_edit *edit, double *score)
+{
+  crpx_status status = __real_crpx_likelihood_session_evaluate (session, model, options, edit, score);
+  if (status == CRPX_OK && recovery_failure == RECOVERY_LIKELIHOOD &&
+      crpx_likelihood_session_pending (session) && crpx_tree_edit_is_active (edit)) {
+    recovery_injected = true;
+    return CRPX_ERROR_IO;
+  }
+  return status;
+}
+
+crpx_status
+__wrap_crpx_tree_proposal_apply (crpx_tree_edit *edit, crpx_tree_proposal_kind kind, crpx_node_id anchor,
+    crpx_node_id first, crpx_node_id second, crpx_tree_proposal_workspace *workspace, crpx_tree_proposal_info *info)
+{
+  crpx_status status = __real_crpx_tree_proposal_apply (edit, kind, anchor, first, second, workspace, info);
+  if (status == CRPX_OK && recovery_failure == RECOVERY_PROPOSAL && crpx_tree_edit_is_active (edit)) {
+    recovery_injected = true;
+    return CRPX_ERROR_IO;
+  }
+  return status;
+}
+#endif
+
 /* Keep assertions active in Release builds and report the failed API contract. */
 static void
 require (bool condition, const char *message)
@@ -245,6 +286,38 @@ check_output_failure (biomc2_context *context, receiver *sink, const char *tree,
   check_sprdist (context, sink, tree, directory);
 }
 
+#ifdef BIOMC2_TEST_WRAP_RECOVERY
+/* A pending likelihood session borrows its edit and tree. Failure in a move
+ * also leaves a tree edit active. Verify both recovery paths and context reuse. */
+static void
+check_edit_recovery (biomc2_context *context, receiver *sink, const char *tree, const char *directory)
+{
+  char *sampler[] = {"biomc2", "short.ctrl"};
+  reset_receiver (sink);
+  recovery_failure = RECOVERY_LIKELIHOOD;
+  recovery_injected = false;
+  require (biomc2_execute (context, BIOMC2_SAMPLER, 2, sampler, directory) == CRPX_ERROR_IO,
+           "failure with a pending likelihood trial propagates through the API");
+  require (recovery_injected && strstr (sink->text, "Curupixa likelihood:"),
+           "the likelihood failure occurred with a live session and edit");
+  recovery_failure = RECOVERY_NONE;
+  require (biomc2_execute (context, BIOMC2_SAMPLER, 2, sampler, directory) == CRPX_OK,
+           "sampler succeeds after likelihood trial recovery");
+
+  char *distance[] = {"biomc2.distance", (char *)tree, "4"};
+  reset_receiver (sink);
+  recovery_failure = RECOVERY_PROPOSAL;
+  recovery_injected = false;
+  require (biomc2_execute (context, BIOMC2_DISTANCE, 3, distance, directory) == CRPX_ERROR_IO,
+           "failure with an active proposal edit propagates through the API");
+  require (recovery_injected && strstr (sink->text, "Curupixa tree proposal:"),
+           "the proposal failure occurred with an active edit");
+  recovery_failure = RECOVERY_NONE;
+  require (biomc2_execute (context, BIOMC2_DISTANCE, 3, distance, directory) == CRPX_OK,
+           "distance succeeds after active proposal recovery");
+}
+#endif
+
 /*! Verify a seeded command restarts identically, comparing complete output.
  * MCMC comparisons cover the mutable likelihood caches, selected proposal
  * kernels and RNG binding across repeated public entry-point calls. */
@@ -384,6 +457,9 @@ main (int argc, char **argv)
   check_tree_parsing (outer, &sink, directories[0]);
   check_invalid_replicates (outer, &sink, argv[1], directories[0]);
   check_output_failure (outer, &sink, argv[1], directories[0]);
+#ifdef BIOMC2_TEST_WRAP_RECOVERY
+  check_edit_recovery (outer, &sink, argv[1], directories[0]);
+#endif
   char *invalid_arguments[] = {"biomc2", "invalid.ctrl"};
   for (int attempt = 0; attempt < 20; attempt++) {
     reset_receiver (&sink);

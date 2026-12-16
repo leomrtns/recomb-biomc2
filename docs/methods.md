@@ -19,7 +19,7 @@ flowchart LR
 
 The parser requires at least four taxa and two aligned sites. All trees and the alignment must contain the same taxon labels. NEXUS `CHARSET` blocks can define the segments. Otherwise `nsegments` specifies a regular partition, or the default is approximately half the number of sites. The stored boundary is the last alignment position to its left.
 
-`store_chain_data_site_pattern()` identifies identical alignment columns. `initialize_phylogeny_idx_fixed_size()` then builds each segment's list of represented patterns and their occurrence counts. Compression preserves segment membership through `site_pattern`, so a pattern occurring in two segments contributes independently with the parameters of each segment. Empirical equilibrium frequencies are pooled from the alignment's state indicators and normalised. Bases with a pooled count below one receive the historical value 0.5 before normalisation. An ambiguous symbol contributes an indicator for every permitted state.
+`store_chain_data_site_pattern()` obtains exact pattern identities and original-column mappings from the retained Curupixa alignment. `initialize_phylogeny_idx_fixed_size()` then builds each segment's list of represented patterns and their occurrence counts. Compression preserves segment membership through `site_pattern`, so a pattern occurring in two segments contributes independently with the parameters of each segment. Empirical equilibrium frequencies are pooled from the alignment's state indicators and normalised. Bases with a pooled count below one receive the historical value 0.5 before normalisation. An ambiguous symbol contributes an indicator for every permitted state.
 
 ## HKY transitions and branch integration
 
@@ -31,7 +31,7 @@ $$
 
 sets its stationary mean substitution rate to one. Its diagonal entries are the negative row sums. Branch lengths are therefore measured in expected substitutions per site. [Hasegawa, Kishino and Yano (1985)](references.md#substitution-and-likelihood)
 
-`update_Q_eigenvalues()` stores the nonnegative decay rates
+For this normalized generator, the nonnegative decay rates can be expressed as
 
 $$
 a_0=0,\qquad a_1=D^{-1},\qquad
@@ -39,7 +39,7 @@ a_2=(\kappa\pi_R+\pi_Y)/D,\qquad
 a_3=(\kappa\pi_Y+\pi_R)/D.
 $$
 
-`initialize_eigenvector()` stores the corresponding analytic projectors. Given $P(t)=e^{Qt}=\sum_k\Pi_k e^{-a_kt}$ and an exponential branch length with mean $r$, `update_Q_matrix()` evaluates
+Curupixa constructs the immutable HKY model and its transition kernel. The compatibility wrappers stage proposed kappa and rate separately from accepted segment values. Given $P(t)=e^{Qt}=\sum_k\Pi_k e^{-a_kt}$ and an exponential branch length with mean $r$, `update_Q_matrix()` evaluates
 
 $$
 \bar P(r)
@@ -47,7 +47,7 @@ $$
 =\sum_k\frac{\Pi_k}{1+a_kr}.
 $$
 
-The implementation applies this averaged transition to every edge of a segment tree. The branch prior is integrated independently across edges and sites, conditional on the segment parameters. For a repeated pattern of weight $w$, its contribution is $w\log L$. Averaging one transition per edge computes the sitewise model described in the original paper. The artificial root is placed at the first taxon and the remaining tree is joined to that taxon by one averaged transition. [Martins, Leal and Kishino (2008)](references.md#recombination-model)
+The implementation applies this averaged transition to every edge of a segment tree. The branch prior is integrated independently across edges and sites, conditional on the segment parameters. For a repeated pattern of weight $w$, its contribution is $w\log L$. Averaging one transition per edge computes the sitewise model described in the original paper. The canonical adapter uses a degree-three internal root with the observed outgroup retained as a leaf, so each of the $2n-3$ unrooted edges receives one averaged transition. [Martins, Leal and Kishino (2008)](references.md#recombination-model)
 
 ## Pruning, scaling and cached likelihoods
 
@@ -59,13 +59,13 @@ L_v(i,h)=
 \left[\sum_k\bar P_{ik}L_{r}(k,h)\right].
 $$
 
-Leaf entries are zero or one according to the observed nucleotide or ambiguity set. `combine_partials()` performs the two four-state matrix-vector products. When a positive largest partial drops below $2^{-256}$, all four entries are multiplied by $2^{256}$ and the fifth entry accumulates the corresponding negative logarithmic correction. `log_site_likelihood()` includes both scale corrections when joining upper and lower messages across an edge. Weighted log likelihoods are added over patterns and segments. This is the pruning recursion of Felsenstein with explicit scale bookkeeping. [Felsenstein (1981)](references.md#substitution-and-likelihood)
+Leaf entries are zero or one according to the observed nucleotide or ambiguity set. Curupixa performs scaled pruning and accumulates per-pattern log scales. Multiplicity-weighted log likelihoods are summed across patterns and segments. This is Felsenstein's recursion with explicit numerical scaling. [Felsenstein (1981)](references.md#substitution-and-likelihood)
 
-The proposal engine keeps cyclic upper and lower partial buffers for the current, proposed and accepted states. A move marks affected clades. `ln_likelihood_moved_branches()` recomputes messages whose validity flags were cleared, and acceptance functions advance or reconnect the relevant buffers. Rejected topology moves restore connectivity and leave the accepted buffers available. Changes in $r_s$ or $\kappa_s$ change the transition matrix and require recalculation of that segment's likelihood.
+Each segment lazily owns a canonical tree, immutable data, an enabled edit journal and an explicitly enabled incremental likelihood session. The first evaluation establishes a numerical baseline. Later evaluations stage actual canonical connectivity, compute the affected dependency closure and prepare a trial. Commit/reject closes that numerical transaction. Changing rate or kappa changes the transition model and can require full segment recalculation. The sampler's outer accepted/current/proposed scalar scores retain their earlier semantics independently of the numerical cache baseline. [Upstream session lifecycle](https://github.com/leomrtns/curupixa/blob/main/docs/optional-analyses.md)
 
-`update_topology_from_topology_split()` maps unchanged clades between trees. `swap_likelihood()` and `unswap_likelihood()` use that node permutation when buffers move between topology objects. Both the four partial values and their fifth scale value travel with the buffer. The existing likelihood regression compares full calculations, cached calculations and remapped proposals against an independent long-double recursion, including acceptance and rejection.
+`swap_likelihood()` and `unswap_likelihood()` retain compatibility selectors for topology-block bookkeeping. Internal numerical partial banks live upstream, while tip indicators preserve every represented observation and integer multiplicity. The independent long-double reference tests full, cached and remapped proposals, acceptance and rejection.
 
-For a fully recomputed binary tree with $n$ taxa and $H$ patterns, pruning uses $O(nH)$ work and storage because the state count is fixed at four. The number of retained proposal buffers also depends on the configured mini-sampler lengths. Cached proposals can update fewer clades, with full-tree work as the worst case.
+With four states, full pruning takes $O(nH)$ work for $n$ taxa and $H$ represented patterns. Accepted/trial banks require storage proportional to nodes and patterns. Local edits can update fewer nodes, while broad changes retain full-tree work as the worst case. Canonical-tree staging currently validates whole adjacency, so incremental numerical work alone does not establish sublinear end-to-end proposal cost.
 
 ## Tree distances
 
@@ -85,9 +85,9 @@ $$
 c(A,B)=\min\{|A\triangle B|,\ n-|A\triangle B|\}.
 $$
 
-`hdist_topology()` removes shared splits, builds these integer-valued costs and calls Curupixa's `crpx_assignment_jv_with_workspace()` to solve the minimum-cost bipartite assignment. The square matrix retains the historical zero dummy-edge cost. Ordinary bifurcating trees on the same taxa have equal numbers of splits. Each comparison workspace caches the matrix and solver scratch. Assignment takes cubic time in the number of unmatched splits and quadratic cost-matrix storage. Hdist consumes the minimum total, so tied optimal pairings produce the same scalar result. The interpretation is a matching discrepancy in leaf membership. [Jonker and Volgenant (1987)](references.md#tree-comparison)
+The packed Curupixa Hdist comparison removes shared splits, builds these integer-valued costs and solves the minimum-cost bipartite assignment with its reusable Jonker–Volgenant workspace. The square matrix retains the historical zero dummy-edge cost. Ordinary bifurcating trees on the same taxa have equal numbers of splits. Each comparison workspace caches the matrix and solver scratch. Assignment takes cubic time in the number of unmatched splits and quadratic cost-matrix storage. Hdist consumes the minimum total, so tied optimal pairings produce the same scalar result. The interpretation is a matching discrepancy in leaf membership. [Jonker and Volgenant (1987)](references.md#tree-comparison)
 
-`dSPR_topology_lowlevel()` repeatedly removes shared splits, compresses common cherries, matches remaining disagreements, selects a small disagreement to prune, and repeats. A configured cutoff can stop the calculation once the result exceeds the permitted distance. Candidate recombinant leaves are recorded while pruning. Different minimum-cost matches can lead to different pruning histories. This greedy procedure should be reported as an approximate dSPR reconstruction. `maxdist=0` uses equality alone, assigning zero to equal topologies and one to unequal topologies.
+The packed Curupixa dSPR comparison repeatedly removes shared splits, compresses common cherries, matches remaining disagreements, selects a small disagreement to prune, and repeats. A configured cutoff can stop the calculation once the result exceeds the permitted distance. Candidate recombinant leaves are recorded while pruning. Different minimum-cost matches can lead to different pruning histories. This greedy procedure should be reported as an approximate dSPR reconstruction. `maxdist=0` uses equality alone, assigning zero to equal topologies and one to unequal topologies.
 
 The distance choice enters the prior. RF and Hdist therefore change both the numerical units of `maxdist` and the statistical model. A discrepancy between trees may have several possible SPR explanations, so a recorded pruned taxon is a candidate sequence implicated by this reconstruction.
 
@@ -131,9 +131,11 @@ $$
 
 The update adds $H=\log(x'/x)$ for this multiplicative proposal. `proposal_update_lambda()` and `proposal_update_penalty()` include the finite-support normaliser. `proposal_update_substitution_rate()` and `proposal_update_substitution_kappa()` recalculate segment transitions and likelihoods, restore the current transitions on rejection, and update the accepted score on success. The two prior-mean proposals use the sum of segment parameters and the number of segments in their exponential-prior ratios.
 
-The topology kernels use unrooted NNI and SPR moves with stored undo nodes. Forward and backward scans propose births, deaths and shifts of topology blocks. Their acceptance expressions include the topology-neighbourhood and segment-selection factors appropriate to their move. An optional Al-Awadhi-style mini-sampler makes intermediate updates at a changed inverse temperature and includes the endpoint density corrections when returning to the ordinary chain. These proposal probabilities and undo rules are part of the application model implementation. A replacement topology operation must preserve them. [Martins, Leal and Kishino (2008)](references.md#recombination-model)
+The topology kernels use unrooted NNI and SPR moves with stored undo nodes. Forward and backward scans propose births, deaths and shifts of topology blocks. Their acceptance expressions include the historical topology-neighbourhood and segment-selection factors. An optional Al-Awadhi-style mini-sampler makes intermediate updates at a changed inverse temperature and includes the endpoint density corrections when returning to the ordinary chain. These proposal probabilities and undo rules are part of the application model implementation. NNI acceptance now includes the selected auxiliary representation's `log_reverse-log_forward` factor from Curupixa. The earlier zero NNI correction was asymmetric on some trees. The same prune/regraft draws are retained, while the corrected acceptance decisions can change seeded trajectories. The upstream guide derives a seven-tip example whose summed reverse/forward topology probabilities have ratio 17/15. [NNI balance example](https://github.com/leomrtns/curupixa/blob/main/docs/optional-analyses.md#a-seven-tip-nni-balance-example) [Martins, Leal and Kishino (2008)](references.md#recombination-model)
 
 `clean_linked_topology()` merges neighbouring zero-distance blocks, remaps their likelihood messages and recomputes the stored total discrepancy and breakpoint count. This reduces duplicate topology storage while retaining the segment parameters.
+
+The NNI correction covers the inner `mcmc_topol_update()` step. Initial split/merge proposals in compound birth/death moves retain the historical `branch_swap` selection and `logD` terms. Their joint forward/reverse accounting remains a separate model audit, alongside the tree-space prior normalisation and combined-score questions below.
 
 ## Coupled chains and stages
 

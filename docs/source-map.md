@@ -14,15 +14,15 @@ Independent contexts and their analysis objects may run concurrently. Mutable tr
 
 | Header | Types, dimensions and contracts |
 | --- | --- |
+| `curupixa_bridge.h` | Stable ID maps and adjacency scratch between the sampler representation and a canonical upstream tree. |
 | `context.h` | Opaque `biomc2_context`, command selector, synchronous diagnostic receiver and checked execution boundary. The host owns each context and keeps callback data alive during execution. |
 | `biomc2.h` | Allocation, stream, formatting and error helpers used across modules. Also declares the private resource-ledger helpers used by adapters. |
 | `biomc2_rng.h` | Owned random-stream handle, explicit seeding and uniform draws. The thread-local `random_number` binding supports the internal proposal interfaces. |
 | `bipartition.h` | Owned bit vectors and shared, reference-counted `bipsize` dimensions. Bit capacity is fixed at construction while the active taxon count may shrink. |
-| `topology.h` | Binary topology nodes, leaf-root representation, proposal undo pointers, distance selection and node-remapping interfaces, plus cached Curupixa Hdist assignment storage. A tree with $n$ taxa has $2n-2$ stored nodes. |
-| `topology_splitset.h` | Owned split-comparison and Hungarian workspaces, active split counts, pruning records and assignment arrays. |
+| `topology.h` | Binary topology nodes, leaf-root representation, proposal undo pointers, distance selection and node-remapping interfaces, plus a Curupixa distance workspace and lazy proposal adapter. A tree with $n$ taxa has $2n-2$ stored nodes. |
 | `nexus.h` | Parsed alignment, tree and treespace records, label mapping and NEXUS/Newick helpers. Dimensions in files are validated before downstream use. |
-| `phylogeny.h` | Segment-specific parameters, pattern weights and upper/lower partial-message rings. Each `site_partial` has four DNA entries plus one log scale. |
-| `likelihood.h` | Transition construction, full and incremental likelihood evaluation, and acceptance of proposed partial buffers. |
+| `phylogeny.h` | Segment parameters, immutable tip observations, pattern weights, compatibility selectors and an opaque Curupixa likelihood session. |
+| `likelihood.h` | HKY parameter staging, upstream session evaluation, scalar acceptance and session cleanup. |
 | `linked_topol.h` | Pool of topology intervals, available records, fixed proposal backups and the chain-owned NNI/SPR proposal selector. |
 | `spr.h` | In-place unrooted SPR/NNI proposals, repeated-move utilities and stored undo-node contracts. |
 | `chain_data.h` | One chain's segment array, topology list, priors, tuning controls, cached factorials, file handles and acceptance function pointers. |
@@ -38,7 +38,7 @@ Independent contexts and their analysis objects may run concurrently. Mutable tr
 
 ### `context.c`
 
-A context retains its Curupixa runtime and seed. One execution borrows its argument strings and directory for the duration of the call. The resource ledger registers individual allocations, streams and Curupixa-owned objects with their destructors. It uses 4096 pointer-hash buckets, so registration and removal have expected constant cost. Recovery is local to the invocation's `setjmp` boundary. [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/context.c)
+A context retains its Curupixa runtime and seed. One execution borrows its argument strings and directory for the duration of the call. The resource ledger registers allocations, streams and Curupixa-owned objects with their destructors. Composite owners release borrowed-object dependencies in order even though ledger buckets are unordered. It uses 4096 pointer-hash buckets, so registration and removal have expected constant cost. Recovery is local to the invocation's `setjmp` boundary. [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/context.c)
 
 | Function | Operation and contract |
 | --- | --- |
@@ -192,68 +192,42 @@ Topology storage contains $n$ leaf nodes and $n-2$ internal nodes. The first lea
 | `topology_to_string_with_name()` | Render caller-supplied taxon labels. |
 | `topology_to_string_with_name_generate_length()` | Render labels with independently generated display branch lengths using the supplied length parameters. |
 
+### `curupixa_bridge.c`
+
+The bridge owns stable ID maps, adjacency scratch and a canonical upstream tree. The observed outgroup is a leaf adjacent to a degree-three internal root, representing exactly $2n-3$ integrated edges. The mapping preserves sampler node identities across staged edits and exports.
+
+| Function | Operation and contract |
+| --- | --- |
+| `free_bridge_tree()`, `free_bridge_owner()`, `bridge_status()` | Register partial-tree or completed bridge destruction and propagate checked upstream errors. |
+| `bridge_add_subtree()` | Build the initial canonical representation and record both ID directions. Leaf labels encode immutable sampler taxon IDs. |
+| `biomc2_tree_bridge_new()`, `biomc2_tree_bridge_free()` | Own the canonical tree, ID maps and adjacency scratch. |
+| `biomc2_tree_bridge_stage()` | Assemble proposed ordered adjacency by canonical ID and validate/apply it through the active edit. |
+| `bridge_export_subtree()` | Traverse away from the outgroup and restore the sampler's binary pointers using stable IDs. |
+| `biomc2_tree_bridge_export()` | Restore the sampler's leaf-root convention and refresh sister links after a canonical edit. |
+
 ### `topology_distance.c`
 
-One `split_space` owns reusable comparison storage and optional per-taxon prune records. A comparison can mutate topology split caches and working bitsets, so input objects require exclusive access. Full RF reports split symmetric difference, while the historical `rfdistance` scratch field stores half RF. [Tree distances](methods.md#tree-distances) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/topology_distance.c)
+A comparison borrows packed clades in the sampler's shared taxon order. Curupixa owns RF, historical Hdist and greedy dSPR calculations and optional original-taxon pruning traces. `split_space` retains the upstream workspace, packed-row pointers and optional leaf-report flags. Full RF remains the split symmetric difference and the distance experiment retains its half-RF column. [Tree distances](methods.md#tree-distances)
 
 | Function | Operation and contract |
 | --- | --- |
-| `tree_metric_name()`, `parse_tree_metric()` | Convert between the valid `dspr`, `rf`, `hdist` names and the metric enum. An unknown name raises an error. |
-| `new_split_space()`, `del_split_space()` | Allocate and release a tree-comparison workspace for a fixed number of taxa. |
-| `setup_split_store_recomb_info()` | Enable and clear per-taxon prune records and initialise the original-to-active taxon mapping. |
-| `setup_split_dont_store_recomb_info()` | Disable prune recording for scalar comparisons. |
-| `update_clade()`, `create_topology_bipartition_l()` | Recursively construct descendant bitsets for the working rooted representation. |
-| `order_topology_by_bipartition()` | Canonicalise child ordering recursively using split ordering. |
-| `euler_semitour_mapping()` | Emit a shape/leaf traversal encoding with internal markers for repeated-move comparisons. |
-| `prepare_splits()` | Extract, orient and sort nontrivial unrooted edge splits into supplied working storage. |
-| `dSPR_is_zero_l()` | Compare sorted splitsets for topology equality. |
-| `dSPR_topology_l()` | Dispatch equality/binary, RF, Hdist or greedy dSPR calculation, applying the caller's cutoff and optional prune recording. |
-| `free_hdist_workspace()` | Release a Curupixa assignment workspace through the execution resource ledger's destructor signature. |
-| `reserve_hdist_workspace()` | Grow and retain the Hdist cost matrix, output assignment vector and Curupixa solver workspace after checking dimensions for overflow. |
-| `hdist_topology()` | Remove shared splits, build orientation-minimised Hamming costs with zero dummy padding, and return the Curupixa minimum assignment total in integer leaf-membership units. |
-| `compare_clades()` | Compare topology nodes through their descendant split vectors. |
-| `mark_lower()` | Mark reusable descendant messages after mapping unchanged clades between topologies. |
-| `mark_upper()` | Mark reusable upper messages when parent and sister relationships also agree. |
-| `update_topology_from_topology_split()` | Build a complete node permutation from common clades and remaining nodes, then update likelihood-validity flags. |
-
-### `topology_split_partition.c`
-
-The splitset workspace holds both input split lists, agreement/disagreement buffers, a pruning bitset and a lazily allocated square assignment workspace. The greedy algorithm changes these copies while preserving the original topology's node connectivity. Assignment tie handling can affect subsequent pruning choices. [Tree distances](methods.md#tree-distances) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/topology_split_partition.c)
-
-| Function | Operation and contract |
-| --- | --- |
-| `new_splitset()` | Allocate the paired split vectors and initialise the active counters. |
-| `new_splitset_dSPR()` | Add agreement, disagreement and selected-prune storage for distance calculations. |
-| `del_splitset()` | Release all bitsets and any lazily created assignment workspace. |
-| `compare_splitset_bipartition_increasing()`, `compare_splitset_bipartition_decreasing()` | Order split pointers by cardinality and word value. |
-| `dSPR_topology_lowlevel()` | Repeatedly simplify common structure, solve disagreement assignments and prune until agreement or the cutoff is reached. |
-| `split_create_agreement_list()` | Identify shared sorted splits and separate them from the remaining disagreement lists. |
-| `split_remove_agree_edges()` | Remove splits found in the current agreement vector from one working list. |
-| `split_remove_duplicates()` | Sort and compact repeated bitsets in place. |
-| `split_compress_agreement()` | Collapse shared small clades/cherries into the reduced active taxon space. |
-| `split_create_disagreement_list()` | Calculate pairwise smaller-orientation disagreement costs, grow the assignment matrix when needed and clear dummy cells. |
-| `split_disagreement_assign_match()` | Solve the split assignment and collect the selected disagreements used by the next pruning step. |
-| `split_find_small_disagreement()` | Choose a small disagreement and populate the pruning bitset. |
-| `split_remove_small_disagreement()` | Remove the chosen taxon subset from the working split vectors and update optional original-taxon records. |
-| `split_minimize_subtrees()` | Simplify compatible reduced subtrees after pruning. |
-| `split_remove_redundant_bit()` | Remove one no-longer-distinct active taxon position across the workspace. |
-| `split_replace_bit()` | Replace an active taxon position consistently in all affected split vectors. |
-| `split_new_size()` | Update shared active dimensions, optionally mask and recount all affected bitsets. |
-| `split_swap_position()` | Exchange two split pointers within a working vector. |
-
-### `assignment.c`
-
-The assignment adapter owns a reusable Curupixa Jonker–Volgenant workspace, a row-major double cost matrix and row-to-column matches. Its costs are integer-valued split disagreements with zero-cost padding. Active matrices are packed with their own dimension as the row stride. The solver returns the complete minimum cost and preserves the input matrix. Time is cubic and matrix storage quadratic in the active dimension. [Jonker–Volgenant reference](references.md#tree-comparison) · [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/assignment.c)
-
-| Function | Operation and contract |
-| --- | --- |
-| `free_assignment_workspace()` | Release an opaque Curupixa workspace during checked error recovery. |
-| `new_hungarian()`, `del_hungarian()` | Allocate and release the matrix, matches and tracked solver workspace for a maximum dimension. |
-| `hungarian_solve()` | Solve the packed active square matrix and return its minimum total. Preserve costs and raise a checked status for invalid dimensions or solver failure. |
+| `tree_metric_name()`, `parse_tree_metric()` | Convert valid metric names and reject unknown input. |
+| `new_split_space()`, `del_split_space()`, `free_distance_workspace()` | Own and release the upstream comparison workspace and local adapter arrays. |
+| `setup_split_store_recomb_info()`, `setup_split_dont_store_recomb_info()` | Select original-taxon trace recording and maintain the legacy leaf-report flags. |
+| `update_clade()`, `create_topology_bipartition_l()` | Compute the current descendant clades. |
+| `order_topology_by_bipartition()` | Canonicalise child order using the represented clades. |
+| `euler_semitour_mapping()` | Emit the historical shape/leaf traversal encoding. |
+| `collect_split_rows()` | Borrow nontrivial packed clades in the shared bit order, excluding the outgroup edge. |
+| `compare_topologies()` | Validate taxon dimensions and call the selected upstream packed comparison. |
+| `dSPR_is_zero_l()` | Test equality through exact RF. |
+| `dSPR_topology_l()` | Select equality/binary, RF, Hdist or cutoff dSPR and translate recorded original indices into leaf flags. |
+| `compare_clades()` | Order nodes by their clade bitsets. |
+| `mark_lower()`, `mark_upper()` | Maintain compatibility validity selectors during node remapping. |
+| `update_topology_from_topology_split()` | Build the node permutation used by existing topology-block bookkeeping. |
 
 ### `spr.c`
 
-Proposal kernels mutate a topology in place and retain undo prune/regraft pointers. Their `not_phylo`/`done` flag controls whether partial-likelihood validity flags are invalidated. Per-call candidate lists preserve independent proposal execution. The exact candidate selection determines the proposal probabilities in the sampler. [Metropolis updates](methods.md#metropolis-updates) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/spr.c)
+Proposal kernels mutate a topology in place and retain undo prune/regraft pointers. Their `not_phylo`/`done` flag controls whether partial-likelihood validity flags are invalidated. Per-call candidate lists preserve independent proposal execution. The exact candidate selection determines the proposal probabilities in the sampler. Candidate draws retain their earlier law. Curupixa applies the selected structural move and supplies its inverse without replacing the application's proposal ratios. [Metropolis updates](methods.md#metropolis-updates) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/spr.c)
 
 | Function | Operation and contract |
 | --- | --- |
@@ -264,7 +238,10 @@ Proposal kernels mutate a topology in place and retain undo prune/regraft pointe
 | `spr_draw_prune_internal_node()` | Sample an internal node, falling back to the quartet rule for four taxa. |
 | `spr_draw_regraft_node_spr()` | Exclude the prune edge and its neighbours, enumerate remaining edges in caller-provided storage, then sample uniformly. |
 | `spr_draw_regraft_node_nni()` | Enumerate and sample eligible edges at graph distance two using a bounded local array. |
-| `spr_apply_move_at_nodes()` | Reconnect a specified prune/regraft pair, repair parent/sister links, store undo nodes and invalidate affected messages when requested. |
+| `spr_apply_move_at_nodes()` | Stage the canonical tree, apply the already selected unrooted SPR through Curupixa, export the result and retain its inverse descriptor. |
+| `proposal_status()`, `free_proposal_owner()` | Propagate checked proposal statuses and release workspace, edit and bridge in dependency order. |
+| `apply_curupixa_move()` | Apply the selected unrooted operation through a staged canonical edit and record inverse IDs plus the auxiliary Hastings factor. |
+| `biomc2_proposal_state_free()` | Release the lazy canonical proposal bridge, edit handle and proposal workspace. |
 | `undo_udone()` | Clear upper-message validity recursively below an internal node. |
 | `spr_apply_multiple_moves()` | Apply a bounded sequence of SPR proposals while rejecting repeated prune/regraft choices. Return `false` when retries exceed the historical limit. |
 | `spr_apply_multiple_moves_eulertour()` | Generate repeated SPR moves with sampled traversal encodings to detect returns to earlier tree shapes. Return `false` when the retry rule fails. |
@@ -311,17 +288,16 @@ These helpers mutate the parser's current line buffer. The comment reader can co
 
 ### `nexus_alignment.c`
 
-An alignment stores $n$ character buffers of capacity $L+1$, taxon labels, a label index and optional CHARSET start/end arrays. Construction initially owns the labels, and the chain construction path transfers label ownership before alignment destruction. Each parsed row must match `NCHAR`. [Data and state](methods.md#data-and-state) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/nexus_alignment.c)
+Curupixa parses alignment data and owns exact pattern compression. The adapter retains the upstream alignment and copies the labels/sequences needed by existing chain interfaces. It requests contiguous CHARSET metadata and historical missing/gap compatibility. Half-open upstream intervals are converted to the earlier inclusive endpoint convention, preserving the documented boundary offset. [Partition coordinates](partition-candidates.md)
 
 | Function | Operation and contract |
 | --- | --- |
-| `read_nexus_alignment_file()` | Read NEXUS dimensions, an interleaved MATRIX and optional ASSUMPTIONS/CHARSET data. Validate dimensions, matrix completion and final row lengths. |
-| `new_nexus_alignment()` | Allocate empty row buffers, label slots and a taxon index for supplied dimensions. |
-| `del_nexus_alignment()` | Release sequence buffers, the taxon index and charset arrays. The historical chain path retains the taxon-label vector. |
-| `read_interleaved_nexus_sequence()` | Read one taxon fragment, allocate its label on first occurrence and append characters within declared capacity. |
-| `new_taxlabel()` | Return an owned copy of a taxon-name string. |
-| `read_assumptions_nexus_sequence()` | Parse a contiguous one-based CHARSET range, validate its endpoints and append zero-based start/end values. |
-| `print_nexus_alignment()` | Print the alignment as labelled sequence records wrapped at 80 characters. |
+| `free_upstream_alignment()` | Adapt upstream destruction to the recovery ledger. |
+| `read_alignment_text()` | Read through the directory-aware stream layer, convert carriage returns and reject embedded NUL bytes. |
+| `parse_alignment()` | Select explicit compatibility flags and report a final parser failure while preserving the host's diagnostic handler. |
+| `read_nexus_alignment_file()` | Validate dimensions, retain parsed patterns, copy labels/sequences and convert/sort legacy CHARSET endpoints. |
+| `del_nexus_alignment()` | Release copied sequence buffers, maps, partition endpoints and upstream alignment. Label ownership still transfers to the chain. |
+| `print_nexus_alignment()` | Print diagnostic FASTA records wrapped at 80 characters. |
 
 ### `nexus_tree.c`
 
@@ -360,13 +336,13 @@ A treespace owns its array of parsed trees and the shared taxon labels used by a
 
 ### `phylogeny.c`
 
-One `phylogeny` owns a segment's pattern weights and node-message rings. The shared equilibrium-frequency/eigenvector arrays are borrowed from the chain. Internal nodes have multiple retained proposal slots, and tips use a single message slot. [Pruning and scaling](methods.md#pruning-scaling-and-cached-likelihoods) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/phylogeny.c)
+One `phylogeny` owns segment weights, tip indicators, compatibility message selectors and an opaque upstream session. Shared equilibrium frequencies are borrowed from the chain. Numerical internal partials and accepted/trial banks belong to Curupixa. [Pruning and scaling](methods.md#pruning-scaling-and-cached-likelihoods) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/phylogeny.c)
 
 | Function | Operation and contract |
 | --- | --- |
-| `new_phylogeny()` | Allocate segment state for $H$ patterns, $n$ taxa and the specified proposal-ring length. |
-| `new_node_likelihood()` | Allocate circular upper/lower message buffers, with five values per pattern in each slot. |
-| `del_phylogeny()` | Release all message slots, node-pointer scratch, pattern weights and segment storage. |
+| `new_phylogeny()` | Allocate segment state, tip indicators and compatibility selectors. Numerical session construction is lazy. |
+| `new_node_likelihood()` | Allocate compatibility selector objects and optional tip buffers. Internal-node selectors have zero numerical patterns. |
+| `del_phylogeny()` | Release the upstream session, compatibility selectors, tip buffers, pattern weights and segment storage. |
 | `new_phylogeny_from_nexus()` | Construct a segment and initialise its weights and selected alignment-pattern tip messages. |
 | `store_likelihood_at_leaf()` | Map DNA/IUPAC/gap symbols to four-state indicators and initialise the scale value to zero. |
 | `average_rate_distance_method()` | Estimate a starting mean length from weighted pairwise sequence differences and the historical taxon-scaled Jukes–Cantor correction. |
@@ -374,28 +350,24 @@ One `phylogeny` owns a segment's pattern weights and node-message rings. The sha
 
 ### `likelihood.c`
 
-Evaluation borrows the topology and segment state, writes proposal/current scores and modifies only the selected message slots. The full-tree, moved-branch and parameter-proposal paths share the same scaled four-state contraction. Their acceptors commit the corresponding buffers. [HKY transitions](methods.md#hky-transitions-and-branch-integration) [Pruning and caches](methods.md#pruning-scaling-and-cached-likelihoods) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/likelihood.c)
+Each segment lazily owns a canonical tree bridge, immutable pattern data, enabled edit handle and incremental Curupixa likelihood session. Numerical pruning and transition kernels live upstream. The adapter keeps the historical scalar accepted/current/proposal scores independent of the numerical session's latest tree baseline. [Likelihood methods](methods.md#pruning-scaling-and-cached-likelihoods)
 
 | Function | Operation and contract |
 | --- | --- |
-| `combine_partials()` | Contract two descendant vectors through the integrated transition matrix, multiply the results and update power-of-two scales. |
-| `log_site_likelihood()` | Join upper/lower partials across one edge, sum over states with equilibrium weights and add log-scale corrections. |
-| `update_Q_eigenvalues()` | Compute the four nonnegative HKY decay rates for the segment's $\kappa$. |
-| `update_Q_matrix()` | Form the exponential-averaged HKY matrix using the segment mean branch length. |
-| `ln_likelihood()` | Fully rebuild lower messages and score every pattern in each segment covered by a topology block. |
-| `update_likelihood()` | Recursively fill lower proposal messages for all internal descendants. |
-| `accept_likelihood()` | Commit a full topology calculation and rebuild corresponding upper messages. |
-| `update_accepted_likelihood()` | Recursively combine the parent's upper and sister's lower message into an upper message. |
-| `ln_likelihood_moved_branches()` | Find the dirty region, reuse valid surrounding messages and score the topology proposal over its segment interval. |
-| `update_likelihood_moved_branches()` | Rebuild dirty lower messages, selecting current or next slots according to child validity. |
-| `accept_likelihood_moved_branches()` | Commit the dirty lower slots and propagate updated upper messages after accepting a topology proposal. |
-| `update_accepted_likelihood_moved_branches()` | Advance and recompute upper-message slots down affected internal descendants. |
-| `ln_likelihood_proposal()` | Recalculate one segment under a proposed transition matrix while preserving its accepted parameter state. |
-| `update_likelihood_proposal()` | Fill the next accepted-cache slot recursively for a rate or $\kappa$ proposal. |
-| `accept_likelihood_proposal()` | Advance accepted lower-message slots and update segment scores after a parameter proposal succeeds. |
-| `update_accepted_likelihood_proposal()` | Recompute the corresponding accepted upper-message vectors. |
-| `mark_d_done()` | Commit lower proposal slots recursively across a fully recomputed subtree. |
-| `mark_d_done_moved_branches()` | Commit only lower slots marked dirty and mark those branches valid. |
+| `likelihood_status()` | Raise a checked upstream status through the execution boundary. |
+| `free_likelihood_model()` | Adapt temporary model destruction to call-owned tracking. |
+| `free_likelihood_owner()` | Release session, edit, data and bridge in dependency order during checked recovery. |
+| `likelihood_model()`, `release_likelihood_model()` | Construct and release an immutable HKY model for the explicitly staged kappa. |
+| `update_Q_eigenvalues()` | Stage proposed kappa independently of the segment's accepted value. |
+| `update_Q_matrix()` | Stage proposed rate and obtain the upstream exponential-averaged transition matrix. |
+| `initialize_likelihood_state()` | Copy all represented tip masks and integer multiplicities, preserving invariant and singleton observations, and construct the session. |
+| `biomc2_likelihood_state_free()` | Destroy session, edit, data and bridge in ownership order. |
+| `evaluate_segment()` | Reject any pending numerical trial, stage the actual tree relationships, and evaluate under the current proposed HKY parameters. |
+| `ln_likelihood()`, `ln_likelihood_moved_branches()` | Evaluate and sum the segments covered by a topology block through the same checked path. |
+| `ln_likelihood_proposal()` | Evaluate one segment's parameter or topology trial. |
+| `commit_segment()` | Commit numerical state and its associated tree edit. |
+| `accept_likelihood()`, `accept_likelihood_moved_branches()` | Commit the covered sessions and copy proposed scores to the sampler's current state. |
+| `accept_likelihood_proposal()` | Commit one segment and update its accepted/current scalar scores. |
 
 ### `sampler_config.c`
 
@@ -432,11 +404,10 @@ A chain owns its substitution parameters, segment array, topology pool, split wo
 | `del_chain_data()` | Release chain-owned labels, segments, topology pool, boundary/prior arrays and cached factorials. |
 | `initialize_breakpoint_chain_data()` | Build $S-1$ candidate positions from CHARSET boundaries or a regular alignment partition. |
 | `initialize_segment_chain_data()` | Map tree IDs, compress patterns, construct segment messages and choose an initial topology and mean-rate estimate. |
-| `initialize_segment_equilibrium_frequencies()` | Pool/normalise state counts, initialise analytic eigenvectors and transitions, and initialise shared exponential-prior means. |
+| `initialize_segment_equilibrium_frequencies()` | Pool/normalise state counts, initialise upstream HKY transitions and shared exponential-prior means. |
 | `initialize_poisson_chain_data()` | Allocate current/proposal finite normalisers and log-factorial tables, and initialise distance/penalty values from gamma means. |
 | `store_chain_data_site_pattern()` | Compact identical alignment columns and retain the original-position to compact-pattern map. |
 | `initialize_phylogeny_idx_fixed_size()` | Count compact pattern occurrences inside one segment and fill its active-pattern index list. |
-| `initialize_eigenvector()` | Fill the analytic HKY projector factors from the chain's shared equilibrium frequencies. |
 | `ln_likelihood_moved_branches_nodata()`, `ln_likelihood_proposal_nodata()` | Supply the prior-only no-data callbacks used in place of likelihood recalculation. |
 | `acceptance_probability_bayesian()` | Accept when a log uniform is below the supplied log target plus proposal ratio. |
 | `acceptance_probability_annealing()` | Retain the alternative historical annealing acceptance expression. The standard sampler selects the Bayesian callback. |
@@ -472,7 +443,7 @@ These functions combine the in-place topology proposals with distance factors, l
 | `poisson_dist_term()` | Compute the changing distance part of a boundary log-prior ratio at fixed parameters. |
 | `poisson_dist_term_awadhi()` | Evaluate that distance contribution at different old/new inverse temperatures for a compound mini-sampler proposal. |
 | `poisson_dist_term_no_ratio()` | Compute the distance-dependent boundary term used in an endpoint temperature correction. |
-| `mcmc_topol_update()` | Apply one selected NNI/SPR move to a block, evaluate adjacent distances and cached likelihoods, then accept or undo it. |
+| `mcmc_topol_update()` | Apply a selected NNI/SPR move, evaluate adjacent distances and cached likelihoods, and include the auxiliary Hastings correction for the inner NNI step before accepting or undoing it. |
 | `mcmc_topol_update_shuffle()` | Propose several random SPR changes in a backup topology and remap messages before accepting or restoring the original. |
 | `mcmc_topol_update_outside()` | Run a within-block heated/cooled mini-sampler with endpoint corrections and commit or restore its accumulated result. |
 | `al_awadhi_minisampler()` | Temporarily multiply the chain inverse temperature, run the configured number of topology updates and restore temperature. |

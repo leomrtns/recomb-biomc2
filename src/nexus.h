@@ -15,6 +15,7 @@
 #define _biomc2_nexus_h_
 
 #include "hashtable.h"
+#include <curupixa/alignment.h>
 
 /*! \brief maximum name length for taxa (alignment and tree files). */
 #define MAX_NAME_LENGTH 128
@@ -29,9 +30,9 @@ struct nexus_alignment_struct
 {
 	/*! \brief Number of species, according to sequence file. Tree should not disagree. */
 	int ntax;
-	/*! \brief Sequence size, assuming it's the same for all taxa. */
+	/*! \brief Original site count, replaced by the compact pattern count during chain construction. */
 	int nchar;
-	/*! \brief Vector with aligned sequence for each taxon. */
+	/*! \brief Taxon-major sequence rows, subsequently rewritten as compact pattern rows. */
 	char **character;
 	/*! \brief Taxon names from file. */
 	char **taxlabel;
@@ -39,10 +40,12 @@ struct nexus_alignment_struct
 	hashtable taxlabel_hash;
 	/*! \brief Number of gene segments (ASSUMPTIONS BLOCK). */
 	int n_charset;
-	/*! \brief Start of each gene segment (from 1...NCHAR) (ASSUMPTIONS BLOCK). */
+	/*! \brief Independently sorted zero-based inclusive starts retained for historical partition cuts. */
 	int *charset_start;
-	/*! \brief End of each gene segment (ASSUMPTIONS BLOCK). */
+	/*! \brief Independently sorted zero-based inclusive ends retained for historical partition cuts. */
 	int *charset_end;
+  /*! \brief Owned immutable Curupixa sequences, compressed columns and original-site coordinate map. */
+  crpx_alignment *upstream;
 };
 
 /*! \brief Node information for each tree in tree file. */
@@ -111,11 +114,11 @@ char* uppercase_string (char *string);
 char* remove_space_from_string (char *string);
 
 /* nexus_alignment.c */
-/*! \brief Reads DNA alignment from file and store info in nexus_alignment_struct. */
+/*! \brief Read Curupixa-supported alignment input and retain optional NEXUS partition metadata. */
 nexus_alignment read_nexus_alignment_file (char *seqfilename);
 /*! \brief Prints alignment to screen in FASTA format (debug purposes). */
 void print_nexus_alignment (nexus_alignment align);
-/*! \brief Frees memory from nexus_alignment_struct. */
+/*! \brief Free sequence, pattern and partition ownership, leaving taxon labels transferred to the chain. */
 void del_nexus_alignment (nexus_alignment align);
 
 /* nexus_tree.c */

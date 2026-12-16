@@ -8,17 +8,17 @@
 
 /*! \file topology.h 
  *  \ingroup topology
- *  \brief Header file for topology.c, topology_distance.c and topology_split_partition.c .
+ *  \brief Header file for topology.c and topology_distance.c .
  *  
  */
 
 #ifndef _biomc2_topology_h_
 #define _biomc2_topology_h_
 
-#include <curupixa/assignment.h>
+#include <curupixa/spr_distance.h>
 
 #include "nexus.h"
-#include "topology_splitset.h"
+#include "bipartition.h"
 
 typedef struct topol_node_struct* topol_node;
 typedef struct topology_struct* topology;
@@ -26,15 +26,10 @@ typedef struct split_space_struct* split_space;
 typedef enum { METRIC_DSPR, METRIC_RF, METRIC_HDIST } tree_metric;
 struct split_space_struct {
   int inodes, n_leaves, rfdistance;
-  int *leaf_recomb, *leaf_idx;
-  bool record_leaves;
+  int *leaf_recomb; /* Optional flags keyed by original biomc2 leaf ID. */
   tree_metric metric;
-  splitset work;
-  /* Lazy, worker-owned storage for scalar Hdist comparisons. */
-  crpx_assignment_workspace *hdist_workspace;
-  double *hdist_costs;
-  size_t *hdist_assignment;
-  size_t hdist_capacity;
+  crpx_spr_workspace *workspace;
+  const uint64_t **left_rows, **right_rows;
 };
 
 /*! \brief Information of a node (binary tree). */
@@ -65,6 +60,10 @@ struct topol_node_struct
 /*! \brief Binary unrooted topology (rooted at leaf with ID zero) */
 struct topology_struct
 {
+  /*! Lazy Curupixa editing workspace; independent of mosaic linkage. */
+  struct biomc2_proposal_state *proposal_state;
+  /*! Reverse-minus-forward auxiliary log probability of the last proposal. */
+  double proposal_log_hastings;
 	/*! \brief Topology ID (in linked_list_struct), used only for debug purposes. */
 	int id;
 	/*! \brief Vector with pointers to nodes. */
@@ -110,6 +109,7 @@ topology new_topology (int nleaves);
 
 /*! \brief Free space allocated by topology_struct */
 void del_topology (topology topol);
+void biomc2_proposal_state_free (topology tree);
 
 /*! \brief Copy information from nexus_tree struct to topology struct 
  *

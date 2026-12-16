@@ -12,6 +12,11 @@
  */
 
 #include "spr.h"
+#include "curupixa_bridge.h"
+#include <curupixa/topology_randomise.h>
+
+static void apply_curupixa_move (topology tree, topol_node prune, topol_node regraft,
+                                bool not_phylo, crpx_tree_proposal_kind kind);
 
 /* Local function prototypes */
 
@@ -184,7 +189,7 @@ spr_apply_random_move_nni (topology T, bool done)
   topol_node prune, regraft;
   prune = spr_draw_prune_node (T);
 	regraft = spr_draw_regraft_node_nni (T, prune);
-  spr_apply_move_at_nodes (T, prune, regraft, done);
+  apply_curupixa_move (T, prune, regraft, done, CRPX_TREE_PROPOSAL_UNROOTED_NNI);
 }
 
 topol_node
@@ -298,170 +303,77 @@ spr_draw_regraft_node_nni (topology T, topol_node prune)
 	return T->nodelist[node_urn[i]];
 }
 
+/* One optional edit workspace per active sampler topology. Existing proposal
+ * selection and compound-move policies remain in this application. Structural
+ * mutation, validation and inverse move descriptions come from Curupixa. */
+struct biomc2_proposal_state {
+  biomc2_tree_bridge *bridge;
+  crpx_tree_edit *edit;
+  crpx_tree_proposal_workspace *workspace;
+};
+static void proposal_status (crpx_status status)
+{
+  if (status != CRPX_OK) biomc2_raise (status, "Curupixa tree proposal: %s", crpx_status_string (status));
+}
+/* Own dependent objects together because recovery buckets are unordered. */
+static void
+free_proposal_owner (void *pointer)
+{
+  struct biomc2_proposal_state *s = pointer;
+  crpx_tree_proposal_workspace_free (s->workspace);
+  crpx_tree_edit_free (s->edit);
+  biomc2_tree_bridge_free (s->bridge);
+  free (s);
+}
+void
+biomc2_proposal_state_free (topology tree)
+{
+  struct biomc2_proposal_state *s = tree->proposal_state;
+  if (!s) return;
+  biomc2_forget_resource (s);
+  free_proposal_owner (s);
+  tree->proposal_state = NULL;
+}
+/* Apply an unrooted edge-SPR, including the complementary-component case when
+ * regraft lies below prune in the outgroup orientation. NNI selections are
+ * legal members of this same structural operation. The inverse is supplied by
+ * Curupixa. The sampler retains its selection law and uses the returned
+ * auxiliary correction for inner NNI acceptance. */
 void
 spr_apply_move_at_nodes (topology tree, topol_node prune, topol_node regraft, bool not_phylo)
 {
-  if (node1_is_child_of_node2 (regraft, prune)) {
-    /*! 
-     * The actual SPR move on a topology rooted on a leaf (unrooted topology,
-     * for phylogenetic purposes) needs to handle two cases: <b>prune node is in the
-     * path from regraft node to the root</b> (prune node is least common ancestor between prune and regraft)
-     * and <b>prune node is not in the path from regraft node to root</b> (prune
-     * and regraft nodes share a common ancestor). 
-     *
-     * <b> prune is lca</b>:
-     * Algorithm equivalent to rerooting, regraft node climbs up till it finds prune.
-     */
-    /*! \verbatim
-     *
-     *                        /prune.up        prune.up\
-     * regraft_________ prune/            ==>           \prune___________C
-     *          |   |        \                          /        |   |  
-     *          A   B         \C                regraft/         A   B
-     *
-     * \endverbatim
-     */
-		topol_node r           = regraft, 
-							 rup         = regraft->up, 
-							 tmp         = rup->up, 
-							 newchild    = regraft->up, 
-							 prunesister = prune->sister;
-
-    r->up = prune;
-    rup->up = prune;
-		if (rup->left == r) {
-			rup->left = tmp;
-			rup->right->sister = tmp; tmp->sister = rup->right;
-		}
-		else {
-			rup->right = tmp;
-			rup->left->sister = tmp; tmp->sister = rup->left;
-		}
-		rup->sister = r; r->sister = rup;
-
-    r = rup;
-    rup = tmp;
-    tmp = tmp->up;
-		while (rup != prune) {
-      if (rup->left == r) { /* this won't work for last iteration, see fix [1,2] below */ 
-				rup->left = tmp; 
-				rup->right->sister = tmp; tmp->sister = rup->right;
-			}
-			else {
-				rup->right = tmp;
-				rup->left->sister = tmp; tmp->sister = rup->left;
-			}
-
-      rup->up = r;
-			r = rup;
-			rup = tmp;
-			tmp = tmp->up;
-		}
-		/* rup == prune */
-		if (prune->left == r) tmp = prune->right; /* sister */
-    else tmp = prune->left;
-    tmp->up = r;
-		if (r->left == prune) { /* [1] fix commented above */
-			r->left = tmp;
-			r->right->sister = tmp; tmp->sister = r->right;
-		}
-		else {
-			r->right = tmp;
-			r->left->sister = tmp; tmp->sister = r->left;
-		}
-		prune->sister = prunesister; /* [2] recover original sister */
-
-		/* we can arbitrarily set prune->left = regraft */
-		prune->left = regraft;
-		prune->right = newchild;
-
-    /* how to undo this move */
-    tree->undo_prune = prune;
-    tree->undo_regraft = tmp;
-  
-		if (!not_phylo) {
-			if (prune->left->internal)  undo_udone (prune->left); 
-			if (prune->right->internal) undo_udone (prune->right);
-			if (!(tmp->internal)) tmp = tmp->up;
-			while (tmp->up) { tmp->d_done = not_phylo; tmp = tmp->up; }
-		}
-
-	}
-
-  else {
-    /*! <b>prune is not lca</b>:
-     *  Detach the prune subtree and reinsert it just above the regraft node.
-     */
-    /*! \verbatim
-     *  Prune: 
-     *
-     *  p.left\              /p.up.up                       p.left\                |p.up.up                  
-     *         \prune___p.up/                       ==>            \p_______prune  |                         
-     *         /            \                                      /               |                         
-     * p.right/              \p.up.left || p.up.right      p.right/                |p.up.left || p.up.right  
-     
-     \endverbatim
-     */
-    topol_node psister, p = prune;
-
-		if (!not_phylo) {
-			prune = prune->up;
-			while (prune->up) { prune->d_done = not_phylo; prune = prune->up; }
-			prune = regraft->up;
-			while ((prune->up) && (prune->d_done)) { prune->d_done = not_phylo; prune = prune->up; }
-			/* prune == LCA between original prune and regraft nodes */
-			if (prune->left->internal) undo_udone (prune->left);
-			if ((prune->right) && (prune->right->internal)) undo_udone (prune->right);
-			prune = p;
-		}
-
-		psister = prune->sister;
-    prune = prune->up;
-		psister->sister = prune->sister;
-		if (prune->sister) prune->sister->sister = psister;
-    psister->up = prune->up;
-    if (prune->up->left == prune)
-      prune->up->left = psister;
-    else
-      prune->up->right = psister;
-    
-    /*! \verbatim
-     *  Regraft: 
-     *
-     *  p.left\                |r.up        p.left\               /prune.up (=r.up.up)
-     *         \p_______prune  |      ==>          \p_______prune/ 
-     *         /               |                   /             \ 
-     * p.right/                |r          p.right/               \r
-     
-     \endverbatim
-     */
-    if (prune->left == psister)
-      prune->left = regraft;
-    else
-      prune->right = regraft;
-
-		p->sister = regraft;
-		regraft->sister = p;
-
-    prune->up = regraft->up;
-		if (regraft->up->left == regraft) {
-			regraft->up->left = prune;
-			if (regraft->up->right) regraft->up->right->sister = prune;
-			prune->sister = regraft->up->right;
-		}
-		else {
-			regraft->up->right = prune;
-			regraft->up->left->sister = prune;
-			prune->sister = regraft->up->left;
-		}
-    regraft->up = prune;
-
-    /* how to undo this move */
-    tree->undo_prune = p;
-    tree->undo_regraft = psister;
-
-	}
-//	update_topology_sisters (tree);
+  apply_curupixa_move (tree, prune, regraft, not_phylo, CRPX_TREE_PROPOSAL_UNROOTED_SPR);
+}
+static void
+apply_curupixa_move (topology tree, topol_node prune, topol_node regraft, bool not_phylo,
+                     crpx_tree_proposal_kind kind)
+{
+  if (!tree->proposal_state) {
+    struct biomc2_proposal_state *s = biomc2_malloc (sizeof *s);
+    memset (s, 0, sizeof *s);
+    s->bridge = biomc2_tree_bridge_new (tree);
+    biomc2_forget_resource (s->bridge);
+    biomc2_forget_resource (s);
+    biomc2_track_resource (s, free_proposal_owner);
+    proposal_status (crpx_tree_edit_new (true, &s->edit));
+    proposal_status (crpx_tree_proposal_workspace_new (&s->workspace));
+    tree->proposal_state = s;
+  }
+  struct biomc2_proposal_state *s = tree->proposal_state;
+  proposal_status (crpx_tree_edit_begin (s->edit, s->bridge->tree));
+  biomc2_tree_bridge_stage (s->bridge, tree, s->edit);
+  proposal_status (crpx_tree_edit_commit (s->edit));
+  proposal_status (crpx_tree_edit_begin (s->edit, s->bridge->tree));
+  crpx_tree_proposal_info info;
+  proposal_status (crpx_tree_proposal_apply (s->edit, kind,
+      s->bridge->nodes[0], s->bridge->nodes[prune->id], s->bridge->nodes[regraft->id], s->workspace, &info));
+  biomc2_tree_bridge_export (s->bridge, tree);
+  proposal_status (crpx_tree_edit_commit (s->edit));
+  tree->proposal_log_hastings = info.log_reverse - info.log_forward;
+  tree->undo_prune = tree->nodelist[s->bridge->legacy[info.inverse_first]];
+  tree->undo_regraft = tree->nodelist[s->bridge->legacy[info.inverse_second]];
+  if (!not_phylo) for (int i = tree->nleaves; i < tree->nnodes; ++i)
+    tree->nodelist[i]->u_done = tree->nodelist[i]->d_done = false;
 }
 
 void

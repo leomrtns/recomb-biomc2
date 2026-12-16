@@ -48,6 +48,9 @@ mcmc_topol_update (chain_data chain, topology t)
 	int d_lp = -1, d_rp = -1;
 
   chain->topol->branch_swap (t, false);
+  /* NNI descriptions can have different conditional neighbourhood sizes.
+   * Curupixa supplies the reverse/forward auxiliary correction. SPR is zero. */
+  transition = t->proposal_log_hastings;
 
 	if (t->prev) {
 		d_lp = dSPR_topology_l (t, t->prev, chain->split, &(chain->max_dist_split));

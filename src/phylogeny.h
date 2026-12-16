@@ -18,10 +18,14 @@ typedef struct phylogeny_struct* phylogeny;
 typedef struct node_likelihood_struct* node_likelihood;
 typedef struct lk_vector_struct* lk_vector;
 
-/*! \brief Model parameters and likelihood vectors for one segment. */
+/*! \brief Model parameters, tip observations and an optional Curupixa session for one segment. */
 struct phylogeny_struct
 {
-	/*! \brief Likelihood vector for each node. */
+  /*! Optional Curupixa numerical session, owned by this alignment segment. */
+  struct biomc2_likelihood_state *likelihood_state;
+  /*! Explicit proposed transition parameters, independent of accepted fields. */
+  double transition_rate, transition_kappa;
+	/*! \brief Tip observations and lightweight selectors indexed by sampler node ID. */
 	node_likelihood *l;
 	/*! \brief Vector of pointers to likelihood, used by swap_likelihood().
 	 * Necessary not to loose track of old configuration. */ 
@@ -52,18 +56,16 @@ struct phylogeny_struct
   double penalty;
 	/*! \brief Frequency of each site pattern (how many sites have the same AGCT pattern). */
 	double *site_weight;
-  /*! \brief Transition probability matrix. */
+  /*! \brief Diagnostic HKY transition matrix; Curupixa owns numerical pruning kernels. */
 	double Q[4][4];
 	/*! \brief Equilibrium base distribution shared amongst segments (pointer to chain_data_struct::pi). */
 	double *pi;
-	double *z1[4], /*!< \brief Left eigenvector for HKY model (pointer to chain_data_struct::z1). */
-         *z2[4]; /*!< \brief Right eigenvector for HKY model (pointer to chain_data_struct::z2). */
-  /*! \brief Eigenvalues for HKY model (specific to segment since is a function of \f$\mu_i\f$ and \f$\kappa_i\f$). */
-	double psi[4];
+
 };
 
-/*! \brief Partial Likelihood information for each node such that no calculation is necessary 
- * if new state is rejected. */
+/*! \brief Observed tip vectors and compatibility selectors for mosaic node remapping.
+ * Internal vectors have zero pattern capacity. Accepted/proposed numerical
+ * partials and rollback are owned by the optional Curupixa session. */
 struct node_likelihood_struct
 {
   /*! \brief Upstream partial likelihood linked list. */
@@ -82,8 +84,9 @@ struct node_likelihood_struct
             d_accepted; /*!< \brief Downstream partial likelihood of last accepted topology (before update). */
 };
 
-/*! \brief Circular linked list with partial likelihood information for a node. Its size is the largest between 
- * chain_data_struct::n_cycles and chain_data_struct::n_mini. */
+/*! \brief Circular compatibility slots used by the historical mosaic bookkeeping.
+ * The sampler now allocates one slot; tip slots contain observation indicators
+ * and internal slots carry no numerical pattern arrays. */
 /* A contiguous row per site pattern: four conditional likelihoods and their log scale. */
 typedef double site_partial[5];
 
@@ -100,6 +103,7 @@ struct lk_vector_struct
 
 phylogeny new_phylogeny (int nchar, int ntax, int ncycles);
 void del_phylogeny (phylogeny p);
+void biomc2_likelihood_state_free (phylogeny p);
 
 phylogeny new_phylogeny_from_nexus (nexus_alignment a, double *siteweight, int *idx, int n_idx, int ncycles);
 double average_rate_distance_method (phylogeny phy);

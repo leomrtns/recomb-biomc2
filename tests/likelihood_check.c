@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT */
 /* Compare likelihood and assignment calculations against independent references. */
 #include "chain_data.h"
+#include <curupixa/assignment.h>
 
 static long double
 log_transition (const double q[4], const long double state[4])
@@ -73,29 +74,35 @@ static void
 check_assignment (void)
 {
   enum { CAPACITY = 7 };
-  hungarian assignment = new_hungarian (CAPACITY);
+  crpx_assignment_workspace *workspace;
+  if (crpx_assignment_workspace_new (CAPACITY, CAPACITY, &workspace) != CRPX_OK)
+    biomc2_error ("could not allocate assignment test workspace");
   const int dimensions[] = {1, 6, 2, 7, 3, 1, 5, 4};
   uint32_t random = 15;
   for (size_t i = 0; i < sizeof dimensions / sizeof *dimensions; i++) {
     int size = dimensions[i];
     for (int trial = 0; trial < 20; trial++) {
       double costs[CAPACITY * CAPACITY];
+      double matrix[CAPACITY * CAPACITY];
+      size_t assignment[CAPACITY];
       int real_rows = size - (trial % 4 == 0 && size > 1);
       int real_columns = size - (trial % 4 == 1 && size > 1);
       for (int row = 0; row < size; row++) for (int column = 0; column < size; column++) {
         random = UINT32_C (1664525) * random + UINT32_C (1013904223);
         double cost = row < real_rows && column < real_columns ? (random >> 12) % 7 : 0;
-        costs[row * size + column] = assignment->cost[row * size + column] = cost;
+        costs[row * size + column] = matrix[row * size + column] = cost;
       }
-      double result = hungarian_solve (assignment, size);
+      double result;
+      if (crpx_assignment_jv_with_workspace (workspace, matrix, (size_t)size, (size_t)size, assignment, &result) != CRPX_OK)
+        biomc2_error ("could not solve assignment test matrix");
       if (result != minimum_assignment (costs, size, 0, 0))
         biomc2_error ("assignment cost disagrees with exhaustive matching for size %d", size);
-      if (memcmp (costs, assignment->cost, (size_t)size * size * sizeof (*costs)))
+      if (memcmp (costs, matrix, (size_t)size * size * sizeof (*costs)))
         biomc2_error ("invalid mutation of the assignment cost matrix");
       double selected = 0;
       unsigned used = 0;
       for (int row = 0; row < size; row++) {
-        size_t column = assignment->col_mate[row];
+        size_t column = assignment[row];
         if (column >= (size_t)size || (used & (1U << column))) biomc2_error ("invalid assignment permutation");
         used |= 1U << column;
         selected += costs[row * size + column];
@@ -103,7 +110,7 @@ check_assignment (void)
       if (selected != result) biomc2_error ("assignment does not realize the reported optimum");
     }
   }
-  del_hungarian (assignment);
+  crpx_assignment_workspace_free (workspace);
 }
 
 static void
@@ -159,10 +166,9 @@ main (int argc, char **argv)
   double pi[] = {.1, .2, .3, .4};
   phylogeny p = new_phylogeny (4, trees->nleaves, 2);
   p->pi = pi;
-  for (int i=0; i < 4; i++) {
-    p->site_weight[i] = i + 1;
-    for (int j=0; j < 4; j++) p->Q[i][j] = .85 * (i == j) + .15 * pi[j];
-  }
+  for (int i=0; i < 4; i++) p->site_weight[i] = i + 1;
+  update_Q_eigenvalues (p, 2.);
+  update_Q_matrix (p, .4);
   for (int taxon=0; taxon < trees->nleaves; taxon++) for (int site=0; site < 4; site++) {
     for (int state=0; state < 4; state++)
       p->l[taxon]->u_accepted->lk[site][state] = p->l[taxon]->d_accepted->lk[site][state] =
@@ -175,8 +181,8 @@ main (int argc, char **argv)
   link_current_to_accepted (t, &p);
   for (int move=0; move < 40; move++) {
     if (move == 20) {
-      for (int i=0; i < 4; i++) for (int j=0; j < 4; j++)
-        p->Q[i][j] = .2 * (i == j) + .8 * pi[j];
+      update_Q_eigenvalues (p, 3.);
+      update_Q_matrix (p, 1.2);
       ln_likelihood (&p, t);
       check_score (t->likelihood_proposal, reference_likelihood (t, p));
       ln_likelihood_proposal (p, t);
