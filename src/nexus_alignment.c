@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Read aligned DNA data, ambiguity states and NEXUS partitions.
+ */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 
@@ -66,9 +69,14 @@ read_nexus_alignment_file (char *seqfilename)
       /* do not do anything untill 'BEGIN DATA' block */
       if ((!option_begin_data) && (strcasestr (line, "BEGIN DATA"))) option_begin_data = true;
 
+      else if (!option_begin_data) continue;
+
       /* read ntax and nchar info, and wait for 'MATRIX' block */
       else if (!option_begin_matrix) {
-        if (strcasestr (line, "MATRIX")) option_begin_matrix = true;
+        if (strcasestr (line, "MATRIX")) {
+          if (!align) biomc2_error ("NEXUS matrix requires dimensions");
+          option_begin_matrix = true;
+        }
         else if (strcasestr (line, "INTERLEAVE")) option_interleave = true;
         /* needle_tip will point to first character of 'DIMENSIONS', removing
          * indenting spaces */

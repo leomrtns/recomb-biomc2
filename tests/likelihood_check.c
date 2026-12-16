@@ -1,3 +1,5 @@
+/* Copyright (C) 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later */
 /* Compare full, cached and remapped likelihoods with independent long-double pruning. */
 #include "chain_data.h"
 
@@ -56,7 +58,7 @@ main (int argc, char **argv)
 {
   if (argc != 2) return EXIT_FAILURE;
   random_number = new_biomc2_rng ();
-  random_number->s1 = 1234567; random_number->s2 = 2345678; random_number->s3 = 3456789;
+  biomc2_rng_seed (random_number, UINT64_C (1234567), 0);
   nexus_treespace trees = read_nexus_treespace_file (argv[1]);
   topology t = new_topology (trees->nleaves), old = new_topology (trees->nleaves);
   topology proposal = new_topology (trees->nleaves);

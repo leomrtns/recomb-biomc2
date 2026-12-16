@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Construct model state and immutable labels for independent MCMC chains. */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 
@@ -23,8 +26,39 @@
  */
 
 #include "chain_data.h"
+#include <limits.h>
 
-char *acceptance_names[AFREQSIZE], *a_names[AFREQSIZE];
+/* Immutable labels require no initialisation step when chains start together. */
+const char *const acceptance_names[AFREQSIZE] = {
+  [FREQadd] = "breakpoint_addition",
+  [FREQremove] = "breakpoint_removal",
+  [FREQshift] = "breakpoint_shift_pos",
+  [FREQcycle] = "al_awadhi_cycle_sampler",
+  [FREQheat] = "heated minisampler",
+  [FREQtopol] = "nonrecomb_topology",
+  [FREQlambda] = "lambda",
+  [FREQpenalty] = "penalty",
+  [FREQrate] = "rate",
+  [FREQrateprior] = "rate_prior",
+  [FREQkappa] = "kappa",
+  [FREQkappaprior] = "kappa_prior",
+  [FREQswapchain] = "swap_chains"
+};
+const char *const a_names[AFREQSIZE] = {
+  [FREQadd] = " Tadd  ",
+  [FREQremove] = "Tremove",
+  [FREQshift] = "Tshift ",
+  [FREQcycle] = "Tcycle ",
+  [FREQheat] = " Theat ",
+  [FREQtopol] = "Tno.bkp",
+  [FREQlambda] = "lambda ",
+  [FREQpenalty] = "pnalty ",
+  [FREQrate] = " rate  ",
+  [FREQrateprior] = "rate.p ",
+  [FREQkappa] = " kappa ",
+  [FREQkappaprior] = "kappa.p",
+  [FREQswapchain] = " swap  "
+};
 
 /* local function prototypes */
 
@@ -114,7 +148,10 @@ new_chain_data_from_file (char *filename)
 	chain->split = new_split_space (t->nleaves);
   chain->split->metric = chain->metric;
 
-	if (chain->ratio_spr < 1)    chain->ratio_spr    = 2 * chain->ngen;
+  /* Establish a positive run length before deriving iteration intervals. */
+  if (chain->ngen < 20) chain->ngen = 20;
+	if (chain->ratio_spr < 1)
+    chain->ratio_spr = chain->ngen > INT_MAX / 2 ? INT_MAX : 2 * chain->ngen;
 	if (chain->ratio_topol_update < 1) chain->ratio_topol_update = 0;
 	if (chain->ratio_topol_update > chain->ngen/100) chain->ratio_topol_update = chain->ngen/100;
 
@@ -124,8 +161,6 @@ new_chain_data_from_file (char *filename)
 	/* If ngen < 100 the above line will make swap_interval=0 */
 	if (chain->swap_interval < 1) chain->swap_interval = 1;
 
-  if ((chain->ngen) < 20) chain->ngen = 20;
-  
   if (chain->warmup < 1) chain->warmup = 1;
   if (chain->burnin < 1) chain->burnin = 1;
 
@@ -617,35 +652,9 @@ del_chain_data (chain_data p)
   }
 }
 
+/*! \brief Retain the historical setup entry point; labels are compile-time constants.
+ * Safe to call concurrently because it performs no mutation or allocation. */
 void
 setup_acceptance_names (void)
 {
-	acceptance_names[FREQadd]        = "breakpoint_addition";
-	acceptance_names[FREQremove]     = "breakpoint_removal";
-	acceptance_names[FREQshift]      = "breakpoint_shift_pos";
-	acceptance_names[FREQcycle]      = "al_awadhi_cycle_sampler";
-	acceptance_names[FREQheat]       = "heated minisampler";
-	acceptance_names[FREQtopol]      = "nonrecomb_topology";
-	acceptance_names[FREQlambda]     = "lambda";
-	acceptance_names[FREQpenalty]    = "penalty";
-	acceptance_names[FREQrate]       = "rate";
-	acceptance_names[FREQrateprior]  = "rate_prior";
-	acceptance_names[FREQkappa]      = "kappa";
-	acceptance_names[FREQkappaprior] = "kappa_prior";
-	acceptance_names[FREQswapchain]  = "swap_chains";
-
-	a_names[FREQadd]        = " Tadd  ";
-	a_names[FREQremove]     = "Tremove";
-	a_names[FREQshift]      = "Tshift ";
-	a_names[FREQcycle]      = "Tcycle ";
-	a_names[FREQheat]       = " Theat ";
-	a_names[FREQtopol]      = "Tno.bkp";
-	a_names[FREQlambda]     = "lambda ";
-	a_names[FREQpenalty]    = "pnalty ";
-	a_names[FREQrate]       = " rate  ";
-	a_names[FREQrateprior]  = "rate.p ";
-	a_names[FREQkappa]      = " kappa ";
-	a_names[FREQkappaprior] = "kappa.p";
-	a_names[FREQswapchain]  = " swap  ";
 }
-

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Between-chain and within-chain convergence diagnostics.
+ */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 

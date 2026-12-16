@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Pattern-compressed alignment segments and likelihood buffer ownership.
+ */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 

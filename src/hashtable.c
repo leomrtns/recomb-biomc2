@@ -1,184 +1,85 @@
-/* Copyright (C) 2006	Leonardo de Oliveira Martins
- * 
- * leo at lbm ab a u-tokyo ac jp 
- *
- * This program is free software; you can redistribute it and/or
- * modify it under the terms of the GNU General Public License
- * as published by the Free Software Foundation; either version 2
- * of the License, or (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the 
- * Free Software Foundation, Inc., 51 Franklin Street, 
- * Fifth Floor, Boston, MA  02110-1301, USA.
- */
-
-/*! \file hashtable.c
- *  \brief double hashing open-address hash table using strings as key
- *
- * Hash tables allow us to search for the position of a key (taxa name) without
- * scanning the whole vector (like in sequencial search).
- * This code is derived from the software DCM3, released under the GPL license.
- * The original copyright is 
- *
- * Copyright (C) 2004 The University of Texas at Austin
-*/
+/* Copyright (C) 2006 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Index NEXUS taxon labels with Curupixa's deterministic hash table. */
 
 #include "hashtable.h"
 
-/*! \brief  hash function
- *
- * This is called before hash1() and hash2(). It sets the 
- * value of h to be used by hash1() and hash2() and saves excessive calls
- * to the hash function.
- */
-unsigned long hash(hashtable ht, const char* str);
+#include <limits.h>
 
-/*! \brief  hash function */
-inline unsigned long hash1 (hashtable ht);
+/* A missing label is normal when identifying a new taxon in an alignment.
+ * Curupixa reports it as NOT_FOUND, so keep both its callback and prior status
+ * intact around the probe. Read-only access does not mutate the table. */
+static crpx_status
+get_hashtable_value (hashtable ht, const char *key, uint64_t *value)
+{
+  crpx_status previous_error = crpx_status_last_error ();
+  crpx_status_handler previous = crpx_status_set_handler (NULL, NULL);
+  crpx_status status = crpx_hashtable_get_string (ht, key, value);
+  if (status == CRPX_ERROR_NOT_FOUND) {
+    crpx_status_clear_error ();
+    CRPX_REPORT_STATUS (previous_error);
+  }
+  crpx_status_set_handler (previous.callback, previous.user_data);
+  return status;
+}
 
-/*! \brief  hash function */
-inline unsigned long hash2 (hashtable ht);
+static void
+free_curupixa_hashtable (void *table)
+{
+  crpx_hashtable_free (table);
+}
 
-hashtable 
+hashtable
 new_hashtable (int size)
 {
-	int i; 
-	double x;
-	hashtable ht;
-  
-	ht = (hashtable) biomc2_malloc (sizeof (struct hashtable_struct));
-
-	/* setting hashtable to be size of power of 2
-	 * this is required so that proper open addressing can occur,
-	 * i.e. eventually every entry in the table is considered
-	 */
-	x = ceil (log (size) / log (2));
-	size = pow (2, x+1);
-
-  ht->size = size;
-	
-  /* allocate memory for table */
-  ht->table = (hashtable_item*) biomc2_malloc(ht->size * sizeof (hashtable_item)); 
-
-  /* initialize to NULLS*/
-  for(i = 0; i < ht->size; i++) ht->table[i] = 0; 
-  ht->P = 2147483647; /* initialize P (large prime)*/
-  ht->probelength = 0;
-  
-  /*initialize hash1 and hash2 variables*/
-  srand (time(0)); /* the GSL library would be overkill... */
-  ht->a1 = rand() * (ht->P - 1) + 1;
-  ht->a2 = rand() * (ht->P - 1) + 1;
-  ht->b1 = rand() * ht->P;
-  ht->b2 = rand() * ht->P;
-
-  return ht;
+  if (size < 0) biomc2_error ("invalid taxon table size");
+  hashtable table;
+  crpx_status status = crpx_hashtable_new ((size_t) size, 0, &table);
+  if (status != CRPX_OK) biomc2_raise (status, "could not allocate taxon table: %s", crpx_status_string (status));
+  biomc2_track_resource (table, free_curupixa_hashtable);
+  return table;
 }
 
-void 
+void
 del_hashtable (hashtable ht)
 {
-	int i;
-	for(i=ht->size-1; i>=0; i--)
-		if (ht->table[i]) { 
-			if(ht->table[i]->key) free (ht->table[i]->key); 
-			free (ht->table[i]); 
-		}
-	if (ht->table) free (ht->table);
-	if (ht) free (ht);
-}
-
-
-unsigned long 
-hash (hashtable ht, const char* key) 
-{
-	unsigned long g;
-	
-	ht->h = 0;
-	while (*key) {
-		ht->h = (ht->h << 4) + *key++;
-		g = ht->h & 0xF0000000L;
-		if (g) ht->h ^= g >> 24;
-		ht->h &= ~g;
+  if (ht) {
+    biomc2_forget_resource (ht);
+    crpx_hashtable_free (ht);
   }
-	return (ht->h % ht->P); /*P_ is a large prime*/
 }
 
-unsigned long 
-hash1 (hashtable ht) 
+void
+insert_hashtable (hashtable ht, char *key, int value)
 {
-	return ((((ht->a1 * ht->h) + ht->b1) % ht->P) % ht->size) ;
+  uint64_t existing;
+  crpx_status status = get_hashtable_value (ht, key, &existing);
+  if (status == CRPX_OK) return;
+  if (status == CRPX_ERROR_NOT_FOUND)
+    status = crpx_hashtable_put_string (ht, key, (uint64_t) ((int64_t) value - INT_MIN), NULL);
+  if (status != CRPX_OK) biomc2_raise (status, "could not index taxon label: %s", crpx_status_string (status));
 }
 
-unsigned long 
-hash2 (hashtable ht) 
+int
+lookup_hashtable (hashtable ht, char *key)
 {
-  return ((((ht->a2 * ht->h + ht->b2) % ht->P) % (ht->size - 3)) | 1);
-}
-
-void 
-insert_hashtable (hashtable ht, char* key, int value) 
-{
-	unsigned long i;
-	int h1, h2;
-	
-  hash (ht, key);
-  h1 = hash1 (ht);
-  h2 = hash2 (ht);
-
-  ht->probelength = 0;
-  
-  for (i = h1; ht->table[i]; i = (i + h2) % ht->size) {
-		ht->probelength++;
-		if (!strcmp (ht->table[i]->key, key)) /* key was already inserted */
-			return; 
-	}
-	/* alloc space for new key */
-  ht->table[i] = biomc2_malloc (sizeof (struct hashtable_item_struct));
-  ht->table[i]->key = (char*) biomc2_malloc((strlen (key)+1) * sizeof (char));
-  strcpy(ht->table[i]->key, key);
-  ht->table[i]->value = value;
-  return;
-}
-
-int 
-lookup_hashtable (hashtable ht, char* key) 
-{
-	unsigned long i;
-	int h1, h2;
-	
-  hash (ht, key);
-  h1 = hash1 (ht);
-  h2 = hash2 (ht);
-	
-	ht->probelength = 0;
-
-	for (i = h1; ht->table[i]; i = (i + h2) % ht->size) {
-		ht->probelength++;
-		if (!(ht->table[i])) return -1;
-    else if ( (ht->table[i]) && (!strcmp (ht->table[i]->key, key)) ) 
-      return ht->table[i]->value;
-  }
-  return -2;
+  uint64_t value;
+  crpx_status status = get_hashtable_value (ht, key, &value);
+  if (status == CRPX_ERROR_NOT_FOUND) return -2;
+  if (status != CRPX_OK) biomc2_raise (status, "could not look up taxon label: %s", crpx_status_string (status));
+  return (int) ((int64_t) value + INT_MIN);
 }
 
 int
 binary_search_next_available (char **string_vector, int size)
 {
-	int first=0, last=size-1, middle;
-	while (first < last) {
-		middle = (int)((last+first)/2);
-		if (string_vector[middle]) first = middle + 1;
-		else last = middle;
-	}
-	if (!string_vector[last]) return last;
-	else biomc2_error ("string_vector full; no space available\n");
-  return 0;
+  if (size < 1) biomc2_error ("string_vector full; no space available");
+  int first = 0, last = size - 1;
+  while (first < last) {
+    int middle = first + (last - first) / 2;
+    if (string_vector[middle]) first = middle + 1;
+    else last = middle;
+  }
+  if (string_vector[last]) biomc2_error ("string_vector full; no space available");
+  return last;
 }
-

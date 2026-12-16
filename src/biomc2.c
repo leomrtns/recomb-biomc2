@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Internal allocation, input and failure adapters for checked execution.
+ */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 
@@ -27,49 +30,52 @@
  */
 
 #include "biomc2.h"
+#include <curupixa/status.h>
 
-/* error-safe memory allocation functions */
+/* The execution boundary owns partially constructed allocations and streams.
+ * Low-level callers retain the historical nonreturning error contract. */
+void *biomc2_context_malloc (size_t size);
+void *biomc2_context_realloc (void *ptr, size_t size);
+FILE *biomc2_context_fopen (const char *path, const char *mode);
+void biomc2_context_verror (const char *format, va_list args);
+void biomc2_context_fail (int status);
 
 void *
 biomc2_malloc (size_t size)
 {
-  void *value = malloc (size);
-  if (value == NULL)
-    biomc2_error ( "biomc2_malloc ");
-  return value;
+  return biomc2_context_malloc (size);
 }
 
 void *
 biomc2_realloc (void *ptr, size_t size)
 {
-  void *value = (void *) realloc ((void *)ptr, size);
-  if (value == NULL)
-    biomc2_error ( "biomc2_realloc ");
-
-//  fprintf(stderr, "realloc: 0x%08X => 0x%08X [%d]\n", ptr, value, size);
-  return value;
+  return biomc2_context_realloc (ptr, size);
 }
 
 FILE *
 biomc2_fopen (const char *path, const char *mode)
 {
-	FILE *fp = fopen (path, mode);
-	if (fp == NULL) 
-		biomc2_error ( "biomc2_fopen_read (file %s) ", path);
-	return fp;
+  return biomc2_context_fopen (path, mode);
 }
 
 void
-biomc2_error (const char *template, ...)
+biomc2_error (const char *format, ...)
 {
-	va_list ap;
+  va_list args;
+  va_start (args, format);
+  biomc2_context_verror (format, args);
+  va_end (args);
+  biomc2_context_fail (CRPX_ERROR_PARSE);
+}
 
-	fprintf (stderr, "biomc2 error: ");
-	va_start (ap, template);
-	vfprintf (stderr, template, ap);
-	va_end (ap);
-	fprintf (stderr, "\n");
-	exit (EXIT_FAILURE);
+void
+biomc2_raise (int status, const char *format, ...)
+{
+  va_list args;
+  va_start (args, format);
+  biomc2_context_verror (format, args);
+  va_end (args);
+  biomc2_context_fail (status);
 }
 
 /* increasing order */
@@ -92,7 +98,7 @@ compare_double (const void *a, const void *b)
 int
 biomc2_getline (char **lineptr, size_t *n, FILE *stream)
 {
-	int nchars_avail;		/* Allocated but unused chars in *LINEPTR.  */
+	size_t nchars_avail;		/* Allocated but unused chars in *LINEPTR.  */
 	char *read_pos;		  /* Where we're reading into *LINEPTR. */
 
 	if (!lineptr) biomc2_error ("NULL pointer sent to biomc2_getline() as target string");
@@ -116,12 +122,14 @@ biomc2_getline (char **lineptr, size_t *n, FILE *stream)
 		if ((*lineptr + *n) != (read_pos + nchars_avail)) 
 			biomc2_error ("problem setting string size in biomc2_getline()");
 		if (nchars_avail < 2) {
+			size_t offset = (size_t)(read_pos - *lineptr);
+			if (*n > SIZE_MAX / 2) biomc2_error ("input line is too long");
 			if (*n > MIN_CHUNK) (*n) *= 2;
 			else (*n) += MIN_CHUNK;
 
-			nchars_avail = *n + *lineptr - read_pos;
+			nchars_avail = *n - offset;
 			*lineptr = (char *) biomc2_realloc (*lineptr, *n);
-			read_pos = *n - nchars_avail + *lineptr;
+			read_pos = *lineptr + offset;
 			if ((*lineptr + *n) != (read_pos + nchars_avail)) 
 				biomc2_error ("problem setting string size in biomc2_getline()");
 		}

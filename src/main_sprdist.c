@@ -1,3 +1,8 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+/*! \file main_sprdist.c
+ * \brief Execute the sprdist workflow inside the recoverable context boundary.
+ */
 #include "biomc2.h"
 #include "topology.h"
 
@@ -6,7 +11,7 @@ int remove_duplicate_trees (topology *p, int ntrees, split_space split);
 void summarise_treespace (topology *p1, topology *p2, int distinct1, int distinct2, split_space split, nexus_treespace t1);
 
 int
-main (int argc, char **argv)
+biomc2_sprdist_main (int argc, char **argv)
 {
   clock_t time0, time1;
   nexus_treespace t1, t2;
@@ -17,7 +22,7 @@ main (int argc, char **argv)
   time0 = clock ();
 
   if (argc != 3 && argc != 4){
-    biomc2_error ( " USAGE: %s <tree file 1> <tree file 2> [dspr|rf|hdist]", basename (argv[0]));
+    biomc2_error ( " USAGE: %s <tree file 1> <tree file 2> [dspr|rf|hdist]", argv[0]);
   }
 
   fprintf (stderr, "|\t %s\n| Recombination detection program based on segment-wise topology distance\n", ProgramVersion);

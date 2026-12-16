@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Read and compact weighted posterior draws for mosaic estimation.
+ */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 

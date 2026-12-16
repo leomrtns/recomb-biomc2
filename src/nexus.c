@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * NEXUS comment and token handling shared by alignment and tree readers.
+ */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 
@@ -72,7 +75,7 @@ remove_oneline_nexus_comments (char *string)
 		*last = '\0';
 		memmove (first, s, last - s + 1);
 	}
-  else return NULL;
+  else *first = '\0';
   return string;
 }
 

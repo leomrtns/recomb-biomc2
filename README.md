@@ -8,38 +8,47 @@ The model is described in these publications.
 
 Version 2 supports trees spanning multiple 64-bit words and offers RF and Hdist alongside the default approximate dSPR. The likelihood calculation retains the HKY model integrated over exponentially distributed branch lengths.
 ## Requirements
+
 | Component | Requirements |
 | --- | --- |
-| Compile the four C executables | A C99-capable compiler, Make and the system maths library |
-| Build from a Git checkout or GitHub's automatic source archives | Autoconf 2.70 or later and Automake, in addition to the compiler |
+| Compile the C executables | CMake 3.16 or later, a C17 compiler and the system maths library |
+| Retrieve Curupixa automatically | Git and HTTPS access to its GitHub repository |
 | Run the regression tests | Python 3.10 or later |
-| Run `biomc2.plot` | **R**, with `Rscript` on `PATH`. The script uses base R and requires no additional R packages. |
+| Run `biomc2.plot` | **R**, with `Rscript` on `PATH`. The script uses base R. |
 
-The C executables are `biomc2`, `biomc2.summarise`, `biomc2.distance` and `biomc2.sprdist`. The fifth command, `biomc2.plot`, is an R script installed alongside them. R is needed when drawing figures. The sampler and C summariser run independently of R. If R is available during `make check`, the tests also generate a PDF.
+The C executables are `biomc2`, `biomc2.summarise`, `biomc2.distance` and `biomc2.sprdist`. The fifth command, `biomc2.plot`, is an R script installed alongside them. With R on `PATH`, the regression suite also verifies PDF generation. Linux and macOS are the intended platforms.
 
-Linux and macOS are the intended platforms. The GitHub workflow builds and tests the Conda package on both. Individual builds should be checked with `make check` before use.
 ## Compile and install
-### From Git
+
+The default build retrieves the latest Curupixa `main` branch through CMake `FetchContent`. No release tag or commit is fixed in the build configuration.
+
 ```sh
-git clone git@github.com:leomrtns/recomb-biomc2.git
+git clone https://github.com/leomrtns/recomb-biomc2.git
 cd recomb-biomc2
-autoreconf -fi
-mkdir build
-cd build
-../configure --prefix="$PWD/install"
-make -j4
-make check
-make install
-export PATH="$PWD/install/bin:$PATH"
+cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cmake --parallel 4
+(cd build/cmake && ctest --output-on-failure)
+cmake --install build/cmake --prefix "$PWD/build/install"
+export PATH="$PWD/build/install/bin:$PATH"
 ```
 
-Choose an installation prefix suitable for your system. Set `CC`, `CFLAGS`, `CPPFLAGS` or `LDFLAGS` when configuring to select a compiler or supply build flags. For example, `../configure CFLAGS="-O3 -g" --prefix="$PWD/install"` requests an optimised build with debugging information. The default uses the compiler flags chosen by Autoconf, normally `-g -O2`.
+For development against an existing Curupixa checkout, use the standard FetchContent source override. CMake keeps generated dependency files in the selected build directory.
 
-`make install DESTDIR="$staging_directory"` supports staged installation. The optional `--enable-static-binary` requests static linking where the toolchain supplies the required libraries. The optional `--enable-optimization` selects `-O3` when the user has supplied no `CFLAGS`.
-### From a distribution tarball
-A tarball made with `make dist` includes `configure` and the generated Makefiles. After extracting it, follow the instructions above from `mkdir build`. GitHub's automatically generated ZIP and tar archives contain the Git checkout and therefore require `autoreconf -fi`.
+```sh
+cmake -S . -B build/local \
+  -DFETCHCONTENT_SOURCE_DIR_CURUPIXA=/absolute/path/to/curupixa
+```
 
-Maintainers can run `make distcheck` to check compilation, tests and installation from a distribution tarball.
+For an installed library, enable standard package discovery and supply its prefix when needed.
+
+```sh
+cmake -S . -B build/system \
+  -DCURUPIXA_USE_SYSTEM=ON \
+  -DCMAKE_PREFIX_PATH=/path/to/curupixa-prefix
+```
+
+The required Curupixa components are `core`, `runtime` and `phylogenetics`. A parent CMake project can supply these targets directly. `BUILD_SHARED_LIBS` selects static or shared dependency libraries. The detailed build guide covers package discovery, parent projects, installation and debugging. [Build guide](docs/build.md)
+
 ### Conda
 A local recipe is included in `conda/`. In an environment with conda-build installed, run the following command from the repository root.
 
@@ -47,7 +56,7 @@ A local recipe is included in `conda/`. In an environment with conda-build insta
 conda build --override-channels -c conda-forge conda
 ```
 
-The recipe takes the current source directory, uses Conda's C compiler and installs the executables under `$PREFIX/bin`. It declares R as a runtime dependency because the package includes `biomc2.plot`. Its tests run the installed programs on the supplied example. The recipe can be built locally or in CI. Publication to Bioconda is a separate step.
+The recipe builds the current source directory with CMake and installs the executables under `$PREFIX/bin`. R is a runtime dependency because the package includes `biomc2.plot`. Its tests run the installed programs on the supplied example. Publication to Bioconda is a separate step.
 ## Run the example
 The supplied `example/` contains the alignment, initial tree, control file and a historical posterior sample. Work in a fresh directory so that each run has its own output files. From the repository root, with the installed commands on `PATH`, run the following.
 
@@ -167,8 +176,10 @@ Divide `break_weight` by `weight` for breakpoint probability, or `distance_sum` 
 
 `biomc2.distance tree_file number_of_replicates` generates trees by applying random SPR moves. It reports the number applied, estimated dSPR and half the RF symmetric difference. The resulting trees are written to `spr.trees`.
 ## Development checks
-`make check` exercises the example posterior and all three sampler metrics, including trees across the 64-bit boundary. It compares cached and full likelihoods against an independent reference calculation, including accepted and rejected proposals. With R on `PATH`, it also generates a figure.
+`(cd build/cmake && ctest --output-on-failure)` exercises the example posterior and all three sampler metrics, including trees across the 64-bit boundary. It compares cached and full likelihoods against an independent reference calculation, including accepted and rejected proposals. With R on `PATH`, it also generates a figure.
 
-For a debug build with GCC or Clang, use `CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"` and the same sanitiser flags in `LDFLAGS` when configuring. Numerical rescaling is required for large-tree likelihoods. Optimisation flags that discard IEEE floating-point semantics, such as `-ffast-math`, need separate validation.
+The docsify site under `docs` describes the statistical methods, runtime API, Curupixa integration and implementation modules. It can be served with `python3 -m http.server --directory docs 8000`. [Developer documentation](docs/README.md)
+
+For a debug build with GCC or Clang, pass `-DCMAKE_C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"` and `-DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"`. Numerical rescaling is required for large-tree likelihoods. Optimisation flags that discard IEEE floating-point semantics, such as `-ffast-math`, need separate validation.
 ## Licence
 The C sources declare GPL version 2 or later, and `COPYING` contains GPL version 2. The adapted split and assignment code retains its original copyright notices.

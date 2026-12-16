@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Internal allocation, input and failure adapters for checked execution.
+ */
 /*! 
  * \mainpage 
  * 
@@ -38,7 +41,7 @@
 #define _GNU_SOURCE
 #endif
 
-#include "config.h"
+#include "biomc2_config.h"
 
 /* [ANSI C C89] */
 #include <stdio.h> 
@@ -63,12 +66,13 @@
 #include <sys/time.h>
 /* speed profiling in clock ticks (e.g. times() ) [POSIX.1 (or GNU extension?)] */ 
 #include <sys/times.h>
+#include <stdint.h>
 
 /* Global constants */
 
 #define EXP_1 2.718281828459045091
 
-/*! \brief Program name and version (from autoconf) */
+/*! \brief Program name and version from the generated CMake metadata */
 #define ProgramVersion PACKAGE_STRING 
 
 
@@ -112,13 +116,17 @@ void *biomc2_realloc (void *ptr, size_t size);
  */
 FILE *biomc2_fopen (const char *path, const char *mode);
 
-/*! \brief Prints error message and quits program.
+/*! \brief Report a failed operation and stop the current workflow.
  *
- * similar to fprintf (stderr, ...), but exits after printing the message
+ * Delivers the message through the context's Curupixa logger and host callback.
+ * Within biomc2_execute(), recovery releases resources and returns a status.
+ * Standalone internal calls retain the historical process-exit contract.
  * \param[in] template va_list following same format as printf()
- * \result exits program
+ * \result Does not return to the failing internal routine.
  */
 void biomc2_error (const char *template, ...);
+/*! Raise a checked upstream status at the execution boundary with a diagnostic. */
+void biomc2_raise (int status, const char *format, ...);
 
 /*! \brief Comparison between two integers.
  *
@@ -160,5 +168,28 @@ int compare_double (const void *a, const void *b);
    \endverbatim
  */
 int biomc2_getline (char **lineptr, size_t *n, FILE *stream);
+
+/*! Internal call-scope ownership. Upstream opaque objects register their own
+ * destructors so recoverable errors release resources without inspecting a
+ * partially constructed scientific data structure. Registration is a no-op
+ * outside biomc2_execute(). */
+void biomc2_track_resource (void *pointer, void (*destroy)(void *));
+void biomc2_forget_resource (void *pointer);
+void biomc2_free (void *pointer);
+int biomc2_fclose (FILE *stream);
+int biomc2_fflush (FILE *stream);
+int biomc2_printf (const char *format, ...);
+int biomc2_fprintf (FILE *stream, const char *format, ...);
+uint64_t biomc2_current_seed (void);
+
+/* Internal sources use the same ownership and diagnostic boundary in CLI and
+ * library builds. Public context.h leaves the host's C library names untouched. */
+#ifdef BIOMC2_MANAGED_RUNTIME
+#define free biomc2_free
+#define fclose biomc2_fclose
+#define fflush biomc2_fflush
+#define printf biomc2_printf
+#define fprintf biomc2_fprintf
+#endif
 
 #endif

@@ -1,3 +1,8 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+/*! \file main_summary.c
+ * \brief Execute the summary workflow inside the recoverable context boundary.
+ */
 #include "summary.h"
 
 void print_mosaic_tree_frequencies (summary sm, mosaic m1, mosaic m2);
@@ -6,7 +11,7 @@ void print_centroid_mosaic_AISMpaper (summary sm, mosaic m);
 void print_guidetree_index (summary sm, char *treefile, char *guidetreefile);
 
 int
-main (int argc, char **argv)
+biomc2_summary_main (int argc, char **argv)
 {
 	clock_t time0, time1;
   summary sm;
@@ -15,7 +20,7 @@ main (int argc, char **argv)
 
   if ((argc != 3) && (argc != 4))
     biomc2_error ( " USAGE: %s <treefile> <distfile>\n OR\n %s <treefile> <distfile> <guide tree with true topols>", 
-                   basename (argv[0]), basename (argv[0]));
+                   argv[0], argv[0]);
 
   printf ("|\t %s\n| Recombination detection program based on segment-wise topology distance\n", ProgramVersion);
   printf ("|\t Leonardo de Oliveira Martins and Hirohisa Kishino\n");
@@ -23,6 +28,7 @@ main (int argc, char **argv)
   printf ("| Summary from posterior distribution\n\n");
 
 	random_number = new_biomc2_rng ();
+  if (biomc2_current_seed ()) biomc2_rng_seed (random_number, biomc2_current_seed (), 0);
 
   sm = read_summary_from_file (argv[1], argv[2]);
 	write_breakpoint_profile (sm);

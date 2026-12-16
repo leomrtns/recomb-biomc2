@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Accumulate scaled regeneration quantile diagnostics in chain-owned state. */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  *
  * leo at lbm ab a u-tokyo ac jp
@@ -23,8 +26,6 @@
  */
 
 #include "convergence.h"
-
-int zero = 0;
 
 /* local function prototypes */
 
@@ -122,11 +123,18 @@ prepare_convergence (chain_data chain)
 	return C;
 }
 
+/*! \brief Record returns to initial topology and breakpoint states.
+ * Compare against each saved segment topology using a local zero-distance
+ * threshold, then update the chain-owned regeneration accumulators. The
+ * threshold has call lifetime, so independent chains share no mutable value.
+ * Scaled regeneration quantiles describe return-time behavior of the chain.
+ * Reference: Mykland, Tierney and Yu (1995), JASA 90, 233-241,
+ * doi:10.1080/01621459.1995.10476501. */
 void
 update_convergence (chain_data chain, convergence C)
 {
 	topology t;
-  int current = 0;
+  int current = 0, zero = 0;
 
 	C->counter++;
 

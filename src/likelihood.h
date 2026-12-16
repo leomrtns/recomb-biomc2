@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Integrated HKY pruning likelihoods with proposal commit and rollback.
+ */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 

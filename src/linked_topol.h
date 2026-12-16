@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Chain-owned topology pools, proposal selection and segment mosaic interfaces. */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 
@@ -43,6 +46,9 @@ typedef struct linked_topol_struct* linked_topol;
 
 struct linked_topol_struct
 {
+  /*! \brief Proposal kernel selected by this chain, with its own Hastings term.
+   * Stored with the list so independent chains can choose SPR or NNI concurrently. */
+  void (*branch_swap) (topology tree, bool done);
 	/*! \brief doubly-linked list of topologies in use and available */
 	topology *tree;
 	/*! \brief list size */

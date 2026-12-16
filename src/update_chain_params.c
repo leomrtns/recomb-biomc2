@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Metropolis-Hastings updates of rate, kappa and distance hyperparameters.
+ */
 #include "update_chain.h"
 
 /* local function prototypes */

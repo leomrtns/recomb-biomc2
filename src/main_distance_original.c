@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Historical distance experiment retained for source provenance.
+ */
 #include "spr.h"
 
 int

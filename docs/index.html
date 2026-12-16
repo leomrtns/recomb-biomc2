@@ -1,0 +1,64 @@
+<!-- Copyright (C) 2026 Leonardo de Oliveira Martins
+     SPDX-License-Identifier: GPL-2.0-or-later
+     Render the biomc2 developer guide with Docsify, KaTeX and Mermaid. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>biomc2 developer documentation</title>
+  <meta name="description" content="Bayesian phylogenetic recombination model, C API and Curupixa development guide.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@4/lib/themes/pure.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex/dist/katex.min.css">
+  <style>
+    body { font-family: system-ui, sans-serif; color: #263747; }
+    a { color: #167365; }
+    .sidebar { line-height: 1.7; }
+    .sidebar a { text-decoration: none; }
+    .markdown-section { max-width: 1000px; padding: 2rem 1.5rem; line-height: 1.7; }
+    .markdown-section h1 { font-size: 2rem; line-height: 1.3; }
+    .markdown-section h2 { margin-top: 2rem; font-size: 1.5rem; }
+    .markdown-section h3 { margin-top: 1.5rem; font-size: 1.15rem; }
+    .markdown-section code { background: #f2f5f6; padding: 0.1rem 0.25rem; font-size: 0.92em; }
+    .markdown-section pre { background: #f2f5f6; padding: 1rem; overflow: auto; }
+    .markdown-section pre code { padding: 0; }
+    .markdown-section table { border-collapse: collapse; width: 100%; }
+    .markdown-section th, .markdown-section td { padding: 0.5rem; border: 1px solid #dce3e7; }
+    .markdown-section th { background: #f2f5f6; text-align: left; }
+    .markdown-section .mermaid { background: transparent; }
+    .markdown-section .katex-display { overflow-x: auto; overflow-y: hidden; }
+  </style>
+</head>
+<body>
+  <div id="app">Loading documentation…</div>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
+    window.$docsify = {
+      name: 'biomc2',
+      repo: 'https://github.com/leomrtns/recomb-biomc2',
+      loadSidebar: true,
+      auto2top: true,
+      subMaxLevel: 2,
+      markdown: {
+        renderer: {
+          code: function (code, language) {
+            if (language === 'mermaid') return '<pre class="mermaid">' + code + '</pre>';
+            return this.origin.code.apply(this, arguments);
+          }
+        }
+      },
+      plugins: [function (hook) {
+        hook.doneEach(function () { mermaid.run({ querySelector: '.mermaid' }); });
+      }]
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/docsify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/prismjs/components/prism-bash.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/prismjs/components/prism-c.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/prismjs/components/prism-cmake.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@3/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify-katex/dist/docsify-katex.js"></script>
+</body>
+</html>

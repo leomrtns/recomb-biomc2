@@ -1,0 +1,13 @@
+# This file is part of biomc2, Bayesian inference of recombination breakpoints.
+# Copyright (C) 2026 Leonardo de Oliveira Martins
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Discover the installed library and its public Curupixa components.
+
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+if(NOT TARGET curupixa::core OR NOT TARGET curupixa::runtime
+    OR NOT TARGET curupixa::phylogenetics)
+  find_dependency(curupixa CONFIG COMPONENTS core runtime phylogenetics)
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/biomc2Targets.cmake")
+check_required_components(biomc2)

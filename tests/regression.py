@@ -1,4 +1,6 @@
-"""Exercise the installed CLI (BIOMC2_BINDIR) or the current Automake build."""
+# Copyright (C) 2026 Leonardo de Oliveira Martins
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Exercise the installed CLI (BIOMC2_BINDIR) or the current CMake build."""
 import csv
 import math
 import shutil
@@ -103,18 +105,27 @@ def check_assignment_distances():
             return f"s{tree}"
         return f"({newick(tree[0])},{newick(tree[1])})"
 
+    hdist_counts = Counter()
     for i, a in enumerate(trees):
-        for b in trees[i:]:
+        for j, b in enumerate(trees[i:], i):
             left, right = split_set(a), split_set(b)
             rf = len(left ^ right)
             hdist = min(sum(min((x ^ y).bit_count(), 6 - (x ^ y).bit_count())
                             for x, y in zip(left, order)) for order in permutations(right))
+            hdist_counts[hdist] += 1 if i == j else 2
             for name, tree in (("a", a), ("b", b)):
                 Path(f"{name}.tre").write_text(f"#NEXUS\nBegin trees;\ntree t = {newick(tree)};\nEnd;\n")
             for metric, expected in (("rf", rf), ("hdist", hdist)):
                 histogram = dict(tuple(map(int, row.split())) for row in
                                  run("biomc2.sprdist", "a.tre", "b.tre", metric).splitlines())
                 assert histogram[expected] == 1 and sum(histogram.values()) == 1
+
+    # Compare all pairs within one invocation to exercise reuse across matrix sizes.
+    tree_lines = [f"tree t{i} = {newick(tree)};\n" for i, tree in enumerate(trees)]
+    Path("all.tre").write_text("#NEXUS\nBegin trees;\n" + "".join(tree_lines) + "End;\n")
+    rows = run("biomc2.sprdist", "all.tre", "all.tre", "hdist").splitlines()
+    assert Counter(dict(tuple(map(int, row.split())) for row in rows)) == hdist_counts
+
 
 def sampler(tree, alignment, metric, maxdist=8):
     Path("short.ctrl").write_text(f"treefile = {tree}\nseqfile = {alignment}\n"

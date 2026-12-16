@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Unrooted SPR and NNI proposal kernels with invocation-local candidate lists. */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 
@@ -27,13 +30,6 @@
  */
 
 #include "spr.h"
-
-void (*branch_swap) (topology p, bool done);
-
-/* Local variables */
-
-/*! \brief Vector with IDs of elegible or non-elegible nodes for swapping. */
-int node_urn[8];
 
 /* Local function prototypes */
 
@@ -234,10 +230,18 @@ spr_draw_prune_internal_node (topology T)
 	else return T->nodelist[T->nleaves + biomc2_rng_uniform_int (random_number, T->nnodes - T->nleaves)];
 }
 
+/*! \brief Sample uniformly among legal SPR regraft edges for a fixed prune edge.
+ * Exclude the prune edge and its adjacent edges, sort those at most five IDs,
+ * then enumerate the remaining non-root edges in caller-provided node_index.
+ * The bounded exclusion array is local to this proposal. Time is O(nodes),
+ * with O(nodes) output storage supplied by the caller. This preserves the
+ * proposal neighborhood used by the model's Hastings correction.
+ * Reference: de Oliveira Martins et al. (2008), doi:10.1371/journal.pone.0002651. */
 topol_node
 spr_draw_regraft_node_spr (topology T, topol_node prune, int *node_index)
 {
 	int i;
+  int node_urn[8];
 	int n_regraft, current, ne = 0; /* vector with non-eligible nodes */
 	
 	node_urn[ne++] = prune->id; /* self */
@@ -270,10 +274,16 @@ spr_draw_regraft_node_spr (topology T, topol_node prune, int *node_index)
   return T->nodelist[node_index[i]];
 }
 
+/*! \brief Sample uniformly among regraft edges at graph distance two.
+ * Enumerate the at most eight candidates adjacent to the prune edge's
+ * neighbors in an invocation-local array. The resulting move is an NNI on
+ * the unrooted binary tree. Time and auxiliary storage are O(1).
+ * Reference: Semple and Steel (2003), Phylogenetics, Oxford University Press. */
 topol_node
 spr_draw_regraft_node_nni (topology T, topol_node prune)
 {
 	int i;
+  int node_urn[8];
 	int ne = 0; /* vector with eligible nodes */
 	topol_node sister;
 

@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Coordinate paired MCMC chains and select their topology proposal kernels. */
 /*!
  * Copyright (C) 2006 Leonardo de Oliveira Martins
  *
@@ -85,12 +88,12 @@ run_sampler (char *filename)
 		/* pre- burn-in to unlink topologies on heated chain */
 		for (j = 1; j <= chain1->warmup; j++) { 
 			if (!(j%chain1->ratio_spr)) {
-				branch_swap = &(spr_apply_random_move_spr);
+				chain1->topol->branch_swap = chain2->topol->branch_swap = spr_apply_random_move_spr;
 				chain1->logD = &(chain1->logDspr);
 				chain2->logD = &(chain2->logDspr);
 			}
 			else {
-				branch_swap = &(spr_apply_random_move_nni);
+				chain1->topol->branch_swap = chain2->topol->branch_swap = spr_apply_random_move_nni;
 				chain1->logD = &(chain1->logDnni);
 				chain2->logD = &(chain2->logDnni);
 			}
@@ -133,12 +136,12 @@ run_sampler (char *filename)
   for (i = 1; i <= 5; i++) {
     for (j = 1; j <= chain1->burnin; j++) { 
 			if (!(j%chain1->ratio_spr)) {
-				branch_swap = &(spr_apply_random_move_spr);
+				chain1->topol->branch_swap = chain2->topol->branch_swap = spr_apply_random_move_spr;
 				chain1->logD = &(chain1->logDspr);
 				chain2->logD = &(chain2->logDspr);
 			}
 			else {
-				branch_swap = &(spr_apply_random_move_nni);
+				chain1->topol->branch_swap = chain2->topol->branch_swap = spr_apply_random_move_nni;
 				chain1->logD = &(chain1->logDnni);
 				chain2->logD = &(chain2->logDnni);
 			}
@@ -170,12 +173,12 @@ run_sampler (char *filename)
 
 	for (j = 1; j <= chain1->ngen; j++) {
 		if (!(j%chain1->ratio_spr)) {
-			branch_swap = &(spr_apply_random_move_spr);
+			chain1->topol->branch_swap = chain2->topol->branch_swap = spr_apply_random_move_spr;
 			chain1->logD = &(chain1->logDspr);
 			chain2->logD = &(chain2->logDspr);
 		}
 		else {
-			branch_swap = &(spr_apply_random_move_nni);
+			chain1->topol->branch_swap = chain2->topol->branch_swap = spr_apply_random_move_nni;
 			chain1->logD = &(chain1->logDnni);
 			chain2->logD = &(chain2->logDnni);
 		}

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * NEXUS comment and token handling shared by alignment and tree readers.
+ */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 

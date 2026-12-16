@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Maintain the segment mosaic and its chain-owned topology proposal kernel. */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 
@@ -28,6 +31,11 @@ void shuffle_topology (topology t, phylogeny *segment, linked_topol tp, split_sp
 void insert_topology_right (topology t, linked_topol tp);
 void insert_topology_left  (topology t, linked_topol tp);
 
+/*! \brief Allocate a chain-owned pool of topology records and proposal backups.
+ * The default kernel is SPR until the sampler selects SPR or NNI for its
+ * iteration. Kernel selection belongs to this list, allowing independent
+ * chains to use different proposal neighborhoods concurrently.
+ * Storage is O(nsegments * nleaves), including the fixed backup records. */
 linked_topol
 new_linked_topol (int nsegments, int nleaves)
 {
@@ -35,6 +43,7 @@ new_linked_topol (int nsegments, int nleaves)
 	linked_topol tp;
 
 	tp = (linked_topol) biomc2_malloc (sizeof (struct linked_topol_struct));
+  tp->branch_swap = spr_apply_random_move_spr;
 
 	/* BKPSIZE are the last topologies in list; used as pivot (store original info) */ 
 	tp->size = nsegments + BKPSIZE + 1;
@@ -100,6 +109,11 @@ pre_add_remove_topology (topology t, phylogeny *segment, linked_topol tp)
   link_current_to_accepted (t, segment);
 }
 
+/*! \brief Split a mosaic interval and propose its new left topology.
+ * Draw a permitted segment boundary, copy the old topology into a pooled
+ * record, and apply this list's selected SPR/NNI kernel. Acceptance or
+ * rejection is handled separately, retaining reversible-jump bookkeeping.
+ * Reference: de Oliveira Martins et al. (2008), doi:10.1371/journal.pone.0002651. */
 void
 add_topology_forward (topology t, phylogeny *segment, linked_topol tp, split_space split)
 {
@@ -130,7 +144,7 @@ add_topology_forward (topology t, phylogeny *segment, linked_topol tp, split_spa
 	link_current_to_accepted (t->prev, segment);
 //	shuffle_topology (t->prev, segment, tp, split);
 //	spr_apply_random_move_spr (t->prev, false);
-	(*branch_swap) (t->prev, false);
+	tp->branch_swap (t->prev, false);
 }
 
 void
@@ -151,6 +165,11 @@ reject_add_topology_forward (topology t, phylogeny *segment, linked_topol tp)
 	remove_topology (t->prev, tp);
 }
 
+/*! \brief Split a mosaic interval and propose its new right topology.
+ * Mirror add_topology_forward while using the chain-owned proposal kernel.
+ * The original record and accepted likelihood slots remain available for
+ * rollback. Reference: de Oliveira Martins et al. (2008),
+ * doi:10.1371/journal.pone.0002651. */
 void
 add_topology_backward (topology t, phylogeny *segment, linked_topol tp, split_space split)
 {
@@ -181,7 +200,7 @@ add_topology_backward (topology t, phylogeny *segment, linked_topol tp, split_sp
 	link_current_to_accepted (t->next, segment);
 //	shuffle_topology (t->next, segment, tp, split);
 //	spr_apply_random_move_spr (t->next, false);
-	(*branch_swap) (t->next, false);
+	tp->branch_swap (t->next, false);
 }
 
 void

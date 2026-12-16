@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Annealing, burn-in and Metropolis-coupled posterior sampling.
+ */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 

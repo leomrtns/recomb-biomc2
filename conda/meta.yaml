@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Leonardo de Oliveira Martins
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Package the CLI tools and R plotter using the CMake dependency workflow.
 package:
   name: biomc2
   version: "2.0.1"
@@ -8,8 +11,8 @@ build:
 requirements:
   build:
     - {{ compiler('c') }}
-    - autoconf >=2.70
-    - automake
+    - cmake
+    - git
     - make
     - python >=3.10
   run:

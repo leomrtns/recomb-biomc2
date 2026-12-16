@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Internal unrooted tree storage, copying and serialisation.
+ */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 
@@ -30,6 +33,8 @@
 #ifndef _biomc2_topology_h_
 #define _biomc2_topology_h_
 
+#include <curupixa/assignment.h>
+
 #include "nexus.h"
 #include "topology_splitset.h"
 
@@ -43,6 +48,11 @@ struct split_space_struct {
   bool record_leaves;
   tree_metric metric;
   splitset work;
+  /* Lazy, worker-owned storage for scalar Hdist comparisons. */
+  crpx_assignment_workspace *hdist_workspace;
+  double *hdist_costs;
+  size_t *hdist_assignment;
+  size_t hdist_capacity;
 };
 
 /*! \brief Information of a node (binary tree). */

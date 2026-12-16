@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Parse, label and serialise bifurcating NEXUS trees.
+ */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 
@@ -24,6 +27,8 @@
  */
 
 #include "nexus.h"
+#include <errno.h>
+#include <limits.h>
 
 #define DEFAULTBLENGTH 0. /*!< \brief Default branch length. */
 
@@ -74,7 +79,7 @@ int number_of_leaves_in_newick (char **string);
 void create_node_id_nexus_tree (nexus_node this, int *id);
 
 /*! \brief Searches for (last reported) branch length on string or return default value.  */
-double read_branch_length (char *right_string_ptr);
+double read_branch_length (const char *left_string_ptr, const char *right_string_ptr);
 
 /*! \brief Returns position of innermost comma (divides string into two subtrees). */
 int find_branch_split_newick (char *left_string_ptr, char *right_string_ptr);
@@ -109,63 +114,131 @@ new_nexus_tree (int nleaves)
   return tree;
 }
 
+/*! \brief Read one NEXUS character, treating nested comments as whitespace.
+ * An unmatched comment delimiter raises a recoverable parse error. The stream
+ * cursor is the only mutable state, so each reader can run independently. */
+static int
+nexus_tree_character (FILE *stream)
+{
+  int character = getc (stream);
+  if (character == ']') biomc2_error ("unmatched closing NEXUS comment");
+  if (character != '[') return character;
+  size_t depth = 1;
+  while (depth) {
+    character = getc (stream);
+    if (character == EOF) biomc2_error ("unterminated NEXUS comment");
+    if (character == '[') depth++;
+    if (character == ']') depth--;
+  }
+  return ' ';
+}
+
+/*! \brief Consume the required #NEXUS header before reading tree commands.
+ * Leading whitespace and comments are accepted. Empty or comment-only input
+ * fails before any tree-space pointers are accessed. */
+static void
+read_nexus_tree_header (FILE *stream)
+{
+  int character;
+  do character = nexus_tree_character (stream); while (character != EOF && isspace (character));
+  const char *header = "#NEXUS";
+  for (size_t i = 0; header[i]; i++) {
+    if (character == EOF || toupper (character) != header[i])
+      biomc2_error ("not a NEXUS tree file: expected #NEXUS header");
+    character = nexus_tree_character (stream);
+  }
+  if (character != EOF && !isspace (character))
+    biomc2_error ("invalid #NEXUS header");
+}
+
+/*! \brief Read a complete semicolon-delimited command without comments.
+ * Commands may span lines. The reusable buffer is call-owned and all reads are
+ * bounded by its capacity. A nonempty command ending at EOF is malformed. */
+static bool
+read_nexus_tree_command (FILE *stream, char **buffer, size_t *capacity)
+{
+  size_t length = 0;
+  int character;
+  while ((character = nexus_tree_character (stream)) != EOF) {
+    if (!length && isspace (character)) continue;
+    if (character == ';') {
+      if (!length) continue;
+      (*buffer)[length] = '\0';
+      return true;
+    }
+    if (length + 1 >= *capacity) {
+      if (*capacity > SIZE_MAX / 2) biomc2_error ("NEXUS command is too long");
+      *capacity = *capacity ? *capacity * 2 : 256;
+      *buffer = biomc2_realloc (*buffer, *capacity);
+    }
+    (*buffer)[length++] = (char)character;
+  }
+  if (ferror (stream)) biomc2_error ("could not read NEXUS tree stream");
+  if (length) biomc2_error ("unterminated NEXUS tree command");
+  return false;
+}
+
+/*! \brief Match a complete, case-insensitive command keyword and its suffix. */
+static bool
+nexus_tree_keyword (const char *command, const char *keyword, const char **suffix)
+{
+  while (isspace ((unsigned char)*command)) command++;
+  size_t length = strlen (keyword);
+  if (strncasecmp (command, keyword, length) ||
+      (command[length] && !isspace ((unsigned char)command[length]))) return false;
+  if (suffix) *suffix = command + length;
+  return true;
+}
+
+/*! \brief Read a nonempty NEXUS TREES block with checked command ordering.
+ * TREE and TRANSLATE commands require a preceding BEGIN TREES command. Header,
+ * comment and block failures are reported at the API recovery boundary rather
+ * than returning a NULL or empty tree space to numerical callers.
+ * Reference: Maddison et al. (1997), Syst. Biol. 46, 590-621,
+ * doi:10.1093/sysbio/46.4.590. */
 nexus_treespace
 read_nexus_treespace_file (char *seqfilename)
 {
-  nexus_treespace treespace=NULL;
-  FILE *seqfile;
-  char *line=NULL, *needle_tip, *translate_taxa=NULL;
-	bool option_begin_trees    = false,
-			 option_translate_perm = false,
-			 option_translate_temp = false; 
-  size_t linelength = 0;
-
-
-  seqfile = biomc2_fopen (seqfilename, "r");
-  biomc2_getline (&line, &linelength, seqfile);
-
-  if (!strcasestr (line, "NEXUS")) biomc2_error ( "Not a Nexus tree file\n");
-
-	/* the variable *line should point always to the same value (no line++ or
-	 * alike) */
-	while (biomc2_getline (&line, &linelength, seqfile) != -1) {
-		line = remove_nexus_comments (&line, &linelength, seqfile);
-
-		/* do not parse empty lines ( = "\n\0") */	
-		if (strlen (line) > 1) { 
-			/* don't do anything untill 'BEGIN TREES' block */
-      if ((!option_begin_trees) && (strcasestr (line, "BEGIN TREES"))) {
-        option_begin_trees = true;
-        treespace = new_nexus_treespace();
-      } 
-
-			/* check if we need to translate; in any case see if we have trees to read */
-      else if (!option_translate_temp) {
-        if (strcasestr (line, "TRANSLATE")) {
-          option_translate_perm = true;
-          option_translate_temp = true;
-        }
-        else if (strcasestr (line, "TREE") && 
-								 (needle_tip = strcasestr (line, "="))) {
-					needle_tip++; /* remove "=" from string */
-					add_tree_to_nexus_treespace (treespace, needle_tip, option_translate_perm);
-				}
-			}
-		
-      /* we are reading translation table token <-> taxlabel */  
-      if (option_translate_temp) {
-        translate_taxa_nexus_treespace (treespace, line);
-        if (strchr (line, ';')) option_translate_temp = false;
+  nexus_treespace treespace = NULL;
+  FILE *seqfile = biomc2_fopen (seqfilename, "r");
+  char *command = NULL;
+  size_t capacity = 0;
+  bool in_trees = false, translate = false;
+  read_nexus_tree_header (seqfile);
+  while (read_nexus_tree_command (seqfile, &command, &capacity)) {
+    const char *suffix;
+    if (nexus_tree_keyword (command, "BEGIN", &suffix)) {
+      if (nexus_tree_keyword (suffix, "TREES", NULL)) {
+        if (in_trees) biomc2_error ("nested BEGIN TREES block");
+        in_trees = true;
+        if (!treespace) treespace = new_nexus_treespace ();
       }
-      
-		} // if (line)
-	} //while (biomc2_getline)
-	
-	fclose (seqfile);
-	if (translate_taxa) free (translate_taxa);
-	if (line) free (line);
-	
-	return treespace;
+      continue;
+    }
+    if (nexus_tree_keyword (command, "END", NULL) ||
+        nexus_tree_keyword (command, "ENDBLOCK", NULL)) {
+      in_trees = false;
+      continue;
+    }
+    if (nexus_tree_keyword (command, "TRANSLATE", NULL)) {
+      if (!in_trees) biomc2_error ("TRANSLATE requires BEGIN TREES");
+      if (treespace->ntrees || translate) biomc2_error ("TRANSLATE must precede all trees and appear once");
+      translate_taxa_nexus_treespace (treespace, command);
+      translate = true;
+    }
+    else if (nexus_tree_keyword (command, "TREE", NULL) ||
+             nexus_tree_keyword (command, "UTREE", NULL)) {
+      if (!in_trees) biomc2_error ("TREE requires BEGIN TREES");
+      char *newick = strchr (command, '=');
+      if (!newick) biomc2_error ("TREE command is missing '='");
+      add_tree_to_nexus_treespace (treespace, newick + 1, translate);
+    }
+  }
+  fclose (seqfile);
+  free (command);
+  if (!treespace || !treespace->ntrees) biomc2_error ("NEXUS file contains no trees");
+  if (in_trees) biomc2_error ("unterminated BEGIN TREES block");
+  return treespace;
 }
 
 nexus_treespace
@@ -180,6 +253,7 @@ new_nexus_treespace (void)
 	tsp->nnodes  = 0;
   tsp->T = NULL;
   tsp->taxlabel = NULL;
+  tsp->taxlabel_hash = NULL;
 	/* tsp->T vector is increased by add_tree_to_nexus_treespace() 
 	 * tsp->taxlabel vector is setup by translate_taxa_nexus_treespace() or
 	 * add_tree_to_nexus_treespace(), whichever is used
@@ -228,153 +302,131 @@ del_nexus_tree (nexus_tree T)
 	}
 }
 
+/*! \brief Add a tree while enforcing a one-to-one mapping of taxa.
+ * Translated leaf tokens must be complete integers in the table's range. Every
+ * tree must contain each taxon exactly once, including the first translated
+ * tree. This ensures later node-ID indexing is a permutation, in O(leaves) time. */
 void
-add_tree_to_nexus_treespace (nexus_treespace tsp, const char *string, bool translate) 
+add_tree_to_nexus_treespace (nexus_treespace tsp, const char *string, bool translate)
 {
-  int i, index;
-  char *local_string;
-  nexus_tree tree;
-
-  /* use local copy of string to avoid problems with biomc2_getline() */
-  local_string = (char*) biomc2_malloc (sizeof (char) * (strlen (string) + 1));
+  if (!tsp) biomc2_error ("TREE requires an initialised tree space");
+  char *local_string = biomc2_malloc (strlen (string) + 1);
   strcpy (local_string, string);
-  
-  tree	= new_nexus_tree_from_string (&local_string);
-  if (local_string) free (local_string);
-
- /* first tree read and no TRANSLATE command in nexus file */
-  if ((tsp->ntrees == 0) && (!translate)) {
-    tsp->nnodes  = tree->nnodes;
+  nexus_tree tree = new_nexus_tree_from_string (&local_string);
+  free (local_string);
+  if (!tsp->ntrees && !translate) {
+    tsp->nnodes = tree->nnodes;
     tsp->nleaves = tree->nleaves;
-    
-    /* tsp->taxlabel will point to names of first tree. This info will be also 
-     * available at the hashtable */ 
-    tsp->taxlabel = (char**) biomc2_malloc (sizeof (char*) * tsp->nleaves);
+    tsp->taxlabel = biomc2_malloc ((size_t)tsp->nleaves * sizeof *tsp->taxlabel);
     tsp->taxlabel_hash = new_hashtable (tsp->nleaves);
-    
-    for (i=0; i< tsp->nleaves; i++) { 
-      tsp->taxlabel[i] = tree->leaflist[i]->taxlabel;
-      insert_hashtable (tsp->taxlabel_hash, tsp->taxlabel[i], i);
-	  tree->leaflist[i]->id = i;
+    for (int i = 0; i < tsp->nleaves; i++) {
+      char *label = tree->leaflist[i]->taxlabel;
+      if (lookup_hashtable (tsp->taxlabel_hash, label) >= 0)
+        biomc2_error ("duplicate tree taxon '%s'", label);
+      tsp->taxlabel[i] = label;
+      insert_hashtable (tsp->taxlabel_hash, label, i);
+      tree->leaflist[i]->id = i;
     }
-	create_node_id_nexus_tree (tree->root->left, &i);
   }
-  
-  /* first tree read and TRANSLATE command in nexus file */
-  else if ((tsp->ntrees == 0) && (translate)) {
-    for (i=0; i< tsp->nleaves; i++) {
-      sscanf (tree->leaflist[i]->taxlabel, " %d ", &index);
-      index--;
-      if (index<0 || index >=tsp->nleaves)
-        biomc2_error ( "leaf name out of range (1...NTAX) \n");
-      if (tree->leaflist[i]->taxlabel) free (tree->leaflist[i]->taxlabel); 
-      tree->leaflist[i]->taxlabel = tsp->taxlabel[index];
-	  tree->leaflist[i]->id = index;
-    }
-	create_node_id_nexus_tree (tree->root->left, &i);
-  }
-  
-  /* not the first tree read and no TRANSLATE command in nexus file */
-  else if ((tsp->ntrees > 0) && (!translate)) {
-    if (tsp->nleaves != tree->nleaves) {
-      del_nexus_tree (tree);
-      del_nexus_treespace (tsp);
-      biomc2_error ( "number of leaves disagrees between trees\n");
-    }
-    /* use hashtable to check if names are consistent and point all leaves to
-     * taxlabel vector */
-    for (i=0; i< tree->nleaves; i++) {
-      index = lookup_hashtable (tsp->taxlabel_hash, tree->leaflist[i]->taxlabel);
-	  if (index < 0) biomc2_error ( "leaf names disagree between trees\n");
-      if (tree->leaflist[i]->taxlabel) free (tree->leaflist[i]->taxlabel); 
-      tree->leaflist[i]->taxlabel = tsp->taxlabel[index];
-	  tree->leaflist[i]->id = index;
-		}
-		create_node_id_nexus_tree (tree->root->left, &i);
-	}
-  
-  /* not the first tree read and TRANSLATE command in nexus file */
   else {
-    if (tsp->nleaves != tree->nleaves) {
-      del_nexus_tree (tree);
-      del_nexus_treespace (tsp);
-      biomc2_error ( "number of leaves disagrees between tree and TRANSLATE command\n");
-    }
-    for (i=0; i< tree->nleaves; i++) {
-      sscanf (tree->leaflist[i]->taxlabel, " %d ", &index);
-      index--;
-      if (index<0 || index >=tsp->nleaves)
-        biomc2_error ( "leaf name out of range (1...NTAX) \n");
-      if (tree->leaflist[i]->taxlabel) free (tree->leaflist[i]->taxlabel); 
+    if (tsp->nleaves != tree->nleaves)
+      biomc2_error ("number of leaves disagrees between trees or TRANSLATE table");
+    bool *seen = biomc2_malloc ((size_t)tsp->nleaves * sizeof *seen);
+    memset (seen, 0, (size_t)tsp->nleaves * sizeof *seen);
+    for (int i = 0; i < tree->nleaves; i++) {
+      char *label = tree->leaflist[i]->taxlabel;
+      int index;
+      if (translate) {
+        char *end;
+        errno = 0;
+        long token = strtol (label, &end, 10);
+        if (errno || end == label || *end || token < 1 || token > tsp->nleaves)
+          biomc2_error ("translated tree taxon '%s' is outside 1...NTAX", label);
+        index = (int)token - 1;
+      }
+      else {
+        index = lookup_hashtable (tsp->taxlabel_hash, label);
+        if (index < 0) biomc2_error ("leaf names disagree between trees");
+      }
+      if (seen[index]) biomc2_error ("duplicate taxon in tree");
+      seen[index] = true;
+      free (label);
       tree->leaflist[i]->taxlabel = tsp->taxlabel[index];
-	  tree->leaflist[i]->id = index;
-		}
-		create_node_id_nexus_tree (tree->root->left, &i);
-	}
-  
+      tree->leaflist[i]->id = index;
+    }
+    free (seen);
+    tsp->nnodes = tree->nnodes;
+  }
+  int internal_id = tsp->nleaves;
+  create_node_id_nexus_tree (tree->root->left, &internal_id);
   tsp->ntrees++;
-	tsp->T =
-	(nexus_tree*) biomc2_realloc ((nexus_tree*) tsp->T, sizeof (nexus_tree) * (tsp->ntrees));
-	tsp->T[tsp->ntrees-1] = tree;
+  tsp->T = biomc2_realloc (tsp->T, (size_t)tsp->ntrees * sizeof *tsp->T);
+  tsp->T[tsp->ntrees - 1] = tree;
 }
 
+/*! \brief Read a complete NEXUS TRANSLATE command with bounded label parsing.
+ * Entries may arrive in any order, but their unique integer IDs must cover
+ * 1...NTAX. Stage labels by entry count before indexing IDs, preventing sparse,
+ * negative or repeated tokens from accessing outside the allocated table.
+ * Time and temporary storage are O(taxa + command length).
+ * Reference: Maddison et al. (1997), doi:10.1093/sysbio/46.4.590. */
 void
-translate_taxa_nexus_treespace (nexus_treespace tsp, char *string) 
+translate_taxa_nexus_treespace (nexus_treespace tsp, char *string)
 {
-  int i, index;
-  char *c, *s, *last, *comma_position, seqname[MAX_NAME_LENGTH]="";
-
-
-  /* the file may have the first token<->taxon_name at the same line as
-   * the "TRANSLATE" command. */
-  if ( (s = strcasestr (string, "TRANSLATE")) ) s += strlen ("TRANSLATE");
-  else s = (string);
-  last = s + strlen (s) +1;
-
-  /* one or more "token1 taxon_id1, token2 taxon_id2," */
-  while ( (comma_position = strchr (s, ',')) && 
-          (sscanf (s, " %d %s ,", &index, seqname) == 2) && 
-          (s<last)) 
-   {
+  if (!tsp || tsp->taxlabel) biomc2_error ("invalid TRANSLATE command order");
+  const char *suffix;
+  if (!nexus_tree_keyword (string, "TRANSLATE", &suffix)) biomc2_error ("expected TRANSLATE command");
+  const char *cursor = suffix;
+  int *tokens = NULL;
+  while (true) {
+    while (isspace ((unsigned char)*cursor)) cursor++;
+    if (!*cursor) break;
+    char *end;
+    errno = 0;
+    long token = strtol (cursor, &end, 10);
+    if (errno || end == cursor || token < 1 || token > INT_MAX || !isspace ((unsigned char)*end))
+      biomc2_error ("invalid TRANSLATE taxon token");
+    cursor = end;
+    while (isspace ((unsigned char)*cursor)) cursor++;
+    const char *label_start = cursor;
+    while (*cursor && *cursor != ',') cursor++;
+    const char *label_end = cursor;
+    while (label_end > label_start && isspace ((unsigned char)label_end[-1])) label_end--;
+    size_t label_length = (size_t)(label_end - label_start);
+    if (!label_length || label_length >= MAX_NAME_LENGTH)
+      biomc2_error ("empty or overlong TRANSLATE taxon label");
+    for (const char *character = label_start; character < label_end; character++)
+      if (isspace ((unsigned char)*character)) biomc2_error ("unexpected whitespace in TRANSLATE label");
     tsp->nleaves++;
-    tsp->taxlabel =
-    (char**) biomc2_realloc ((char**) tsp->taxlabel, sizeof (char*) * tsp->nleaves);
-    index--; /* in nexus we have index = 1...NTAX */
-    while ( (c = strrchr (seqname, ',')) ) *c = '\0'; /* remove trash at the end */
-    while ( (c = strrchr (seqname, ';')) ) *c = '\0';
-    i = strlen (seqname) + 1;
-
-    if ((i<0) || (index<0))
-      biomc2_error ( "unexpected leaf name/location in TRANSLATE command\n"); 
-    
-    tsp->taxlabel[index] = (char*) biomc2_malloc (sizeof (char) * i);
-    strcpy (tsp->taxlabel[index], seqname);
-    s = comma_position+1;
-   }
-  
-  /* maybe only one "token taxon_id" (the last line, e.g.) */
-  if (sscanf (s, " %d %s ", &index, seqname) == 2) {
-    tsp->nleaves++;
-    tsp->taxlabel =
-    (char**) biomc2_realloc ((char**) tsp->taxlabel, sizeof (char*) * tsp->nleaves);
-    index--; /* in nexus we have index = 1...NTAX */
-    while ( (c = strrchr (seqname, ',')) ) *c = '\0'; /* remove trash at the end */
-    while ( (c = strrchr (seqname, ';')) ) *c = '\0';
-    i = strlen (seqname) + 1;
-    
-    if ((i<0) || (index<0))
-      biomc2_error ( "unexpected leaf name/location in TRANSLATE command\n"); 
-    
-    tsp->taxlabel[index] = (char*) biomc2_malloc (sizeof (char) * i);
-    strcpy (tsp->taxlabel[index], seqname);
+    tsp->taxlabel = biomc2_realloc (tsp->taxlabel, (size_t)tsp->nleaves * sizeof *tsp->taxlabel);
+    tokens = biomc2_realloc (tokens, (size_t)tsp->nleaves * sizeof *tokens);
+    tokens[tsp->nleaves - 1] = (int)token;
+    char *label = biomc2_malloc (label_length + 1);
+    memcpy (label, label_start, label_length);
+    label[label_length] = '\0';
+    tsp->taxlabel[tsp->nleaves - 1] = label;
+    if (!*cursor) break;
+    cursor++;
+    const char *next = cursor;
+    while (isspace ((unsigned char)*next)) next++;
+    if (!*next) biomc2_error ("TRANSLATE ends with an empty entry");
   }
-  
-  /* when we finished reading the leaf names */ 
-  if (strchr (string, ';')) {
-    tsp->taxlabel_hash = new_hashtable (tsp->nleaves);
-    for (i=0; i<tsp->nleaves; i++) 
-      insert_hashtable (tsp->taxlabel_hash, tsp->taxlabel[i], i);
+  if (tsp->nleaves < 3) biomc2_error ("TRANSLATE requires at least three taxa");
+  char **ordered = biomc2_malloc ((size_t)tsp->nleaves * sizeof *ordered);
+  memset (ordered, 0, (size_t)tsp->nleaves * sizeof *ordered);
+  tsp->taxlabel_hash = new_hashtable (tsp->nleaves);
+  for (int i = 0; i < tsp->nleaves; i++) {
+    if (tokens[i] > tsp->nleaves || ordered[tokens[i] - 1])
+      biomc2_error ("TRANSLATE tokens must uniquely cover 1...NTAX");
+    char *label = tsp->taxlabel[i];
+    if (lookup_hashtable (tsp->taxlabel_hash, label) >= 0)
+      biomc2_error ("duplicate TRANSLATE taxon label '%s'", label);
+    ordered[tokens[i] - 1] = label;
+    insert_hashtable (tsp->taxlabel_hash, label, tokens[i] - 1);
   }
+  free (tokens);
+  free (tsp->taxlabel);
+  tsp->taxlabel = ordered;
 }
 
 double
@@ -450,12 +502,13 @@ nexus_node
 subtree_nexus_tree (nexus_tree tree, char *lsptr, char *rsptr, int *node_id, nexus_node up) 
 {
 	nexus_node thisnode;
+  if (lsptr > rsptr || *node_id >= tree->nnodes) biomc2_error ("invalid Newick subtree");
 	
 	if (*node_id<0) thisnode = tree->root;
 	else thisnode = tree->nodelist[*node_id];	
 	thisnode->up = up;
 	thisnode->id = -1; 
-	thisnode->branch_length = tree->has_branches ? read_branch_length (rsptr) : DEFAULTBLENGTH;
+	thisnode->branch_length = tree->has_branches ? read_branch_length (lsptr, rsptr) : DEFAULTBLENGTH;
 	thisnode->left = NULL;
 	thisnode->right = NULL;
 	thisnode->taxlabel = NULL;
@@ -501,8 +554,10 @@ read_taxlabel ( const char *name_start, const char *name_end)
 void
 create_leaflist_nexus_tree (nexus_tree tree, nexus_node this, int *id) 
 {
-	if (this->taxlabel != NULL)
+	if (this->taxlabel != NULL) {
+    if (*id >= tree->nleaves) biomc2_error ("too many Newick leaves");
 		tree->leaflist[(*id)++] = this;
+  }
 	else {
 		if (this->left) create_leaflist_nexus_tree (tree, this->left, id);
 		if (this->right) create_leaflist_nexus_tree (tree, this->right, id);
@@ -517,17 +572,24 @@ create_node_id_nexus_tree (nexus_node this, int *id)
   if ( (this->right) && (this->right->id < 0) ) create_node_id_nexus_tree (this->right, id);
 }
 
+/*! \brief Read only the branch-length suffix belonging to this node's slice.
+ * A tree may contain a mixture of explicit and default lengths. Stop at a
+ * structural delimiter or the start of this slice, avoiding backward scans
+ * into preceding leaves when the current node has no length. */
 double
-read_branch_length (char *right_string_ptr) 
+read_branch_length (const char *left_string_ptr, const char *right_string_ptr)
 {
- 	char *backwards = right_string_ptr;
- 	double branch=0.;
-	
-	if ((*backwards == ')') || (*backwards == ',')) return DEFAULTBLENGTH;
-	while (*backwards != ':') backwards--;
-	sscanf (backwards, ": %lf", &branch);
-	if (branch < 0.) return 0.;
-	else return branch;
+  const char *cursor = right_string_ptr;
+  while (cursor >= left_string_ptr) {
+    if (*cursor == ':') {
+      double branch = strtod (cursor + 1, NULL);
+      return branch < 0. ? 0. : branch;
+    }
+    if (*cursor == ')' || *cursor == '(' || *cursor == ',') break;
+    if (cursor == left_string_ptr) break;
+    cursor--;
+  }
+  return DEFAULTBLENGTH;
 }
 
 int
@@ -637,53 +699,93 @@ reroot_nexus_tree (nexus_tree tree, nexus_node newroot)
 	return newroot;
 }
 
-int
-number_of_leaves_in_newick (char **string) 
+/*! \brief Validate a Newick subtree before constructing indexed node arrays.
+ * Non-root internal nodes have exactly two children. The outer root accepts
+ * two or three children, matching rooted and unrooted representations. Labels
+ * are nonempty and lengths are finite numeric suffixes. Returns the leaf count.
+ * This linear grammar pass prevents malformed polytomies from overflowing the
+ * binary tree allocation. Reference: Semple and Steel (2003), Phylogenetics. */
+static size_t
+validate_newick_subtree (const char **cursor, bool root)
 {
-	int nopen = 0, nclose = 0, ncommas = 0, i, nsplit = 0;
-	int len = strlen (*string);
-	bool has_branches = false;
-	if (*(*string + len - 1) == ';')
-		*(*string + len - 1) = '\0';
-	for (i = 0; i < len; i++) {
-		char current = (*string)[i];
-		if (current == ',' && (nopen - nclose) == 1) {
-			if (!nsplit) nsplit = i;
-			ncommas++;
-		}
-		else if (current == '(')
-			nopen++;
-		else if (current == ')')
-			nclose++;
-		else if (current == ':')
-			has_branches = true;
-	}
-	
-	if (nopen != nclose || ncommas > 2 || ncommas < 1)
-		biomc2_error ( "Invalid tree structure: %s", *string);
-	/* try to root an unrooted tree */
-	if (ncommas == 2)
- 	 {
-		char *tstring = NULL;
-		int add = 3;
-		if (has_branches) add = 7;
-		*string =
-		(char *) biomc2_realloc ((char *) *string, sizeof (char) * (len + add + 1));
-		tstring = 
-		(char *) biomc2_malloc (sizeof (char) * (len + add + 1));
-		bzero (tstring, sizeof (char) * (len + add + 1));
-		tstring = strncat (tstring, *string, nsplit);
-		tstring = strcat (tstring, ",(");
-		tstring = strncat (tstring, *string + nsplit + 1, len - nsplit - 2);
-		if (has_branches)
-			tstring = strcat (tstring, "):0.0");
-		else
-			tstring = strcat (tstring, ")");
-		strcpy (*string, tstring);
-		free (tstring);
-		nopen++;
-	 }
-	return nopen + 1;
+  size_t leaves = 0;
+  if (**cursor == '(') {
+    (*cursor)++;
+    size_t children = 0;
+    do {
+      leaves += validate_newick_subtree (cursor, false);
+      children++;
+      if (**cursor != ',') break;
+      (*cursor)++;
+    } while (true);
+    if (**cursor != ')' || children < 2 || children > (root ? 3U : 2U))
+      biomc2_error ("Newick tree must be bifurcating, with an optional root trifurcation");
+    (*cursor)++;
+    while (**cursor && !strchr ("(),:;", **cursor)) (*cursor)++; /* optional internal label */
+  }
+  else {
+    const char *label = *cursor;
+    while (**cursor && !strchr ("(),:;", **cursor)) (*cursor)++;
+    if (*cursor == label) biomc2_error ("empty Newick taxon label");
+    leaves = 1;
+  }
+  if (**cursor == ':') {
+    (*cursor)++;
+    char *end;
+    errno = 0;
+    double length = strtod (*cursor, &end);
+    if (end == *cursor || errno || !isfinite (length)) biomc2_error ("invalid Newick branch length");
+    *cursor = end;
+  }
+  return leaves;
+}
+
+/*! \brief Count checked leaves and replace a root trifurcation by a zero edge.
+ * Resolving the outer three-way split gives the historical binary internal
+ * representation while preserving all original subtree labels and lengths. */
+int
+number_of_leaves_in_newick (char **string)
+{
+  size_t length = strlen (*string);
+  if (!length || length > INT_MAX || **string != '(')
+    biomc2_error ("invalid or empty Newick tree");
+  const char *cursor = *string;
+  size_t leaves = validate_newick_subtree (&cursor, true);
+  if (*cursor == ';') cursor++;
+  if (*cursor || leaves < 3 || leaves > INT_MAX / 2)
+    biomc2_error ("invalid Newick tree or fewer than three taxa");
+  if ((*string)[length - 1] == ';') (*string)[--length] = '\0';
+  size_t first_comma = 0, root_end = 0;
+  int depth = 0, root_commas = 0;
+  for (size_t i = 0; i < length; i++) {
+    if ((*string)[i] == '(') depth++;
+    if ((*string)[i] == ')') {
+      depth--;
+      if (!depth) root_end = i;
+    }
+    if ((*string)[i] == ',' && depth == 1) {
+      if (!root_commas) first_comma = i;
+      root_commas++;
+    }
+  }
+  if (root_commas == 2) {
+    bool has_branches = strchr (*string, ':') != NULL;
+    char *converted = biomc2_malloc (length + 8);
+    size_t prefix = first_comma + 1;
+    memcpy (converted, *string, prefix);
+    converted[prefix++] = '(';
+    size_t middle = root_end - first_comma - 1;
+    memcpy (converted + prefix, *string + first_comma + 1, middle);
+    prefix += middle;
+    const char *new_edge = has_branches ? "):0.0" : ")";
+    size_t edge_length = strlen (new_edge);
+    memcpy (converted + prefix, new_edge, edge_length);
+    prefix += edge_length;
+    strcpy (converted + prefix, *string + root_end);
+    free (*string);
+    *string = converted;
+  }
+  return (int)leaves;
 }
 
 char *

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Proposal acceptance and parameter-update interfaces.
+ */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 

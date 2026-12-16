@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Metropolis-Hastings topology and breakpoint updates for a single chain. */
 #include "update_chain.h"
 
 /* local function prototypes */
@@ -31,13 +34,19 @@ poisson_dist_term_no_ratio (double *result, chain_data chain, phylogeny p)
 	(*result)	= ((log (p->lambda) * (double)(p->dist)) - chain->factorial[p->dist]) * (p->penalty + WEIGHT);
 }
 
+/*! \brief Propose one SPR or NNI using this chain's current kernel.
+ * Evaluate neighboring tree-distance priors and the dirty likelihood region,
+ * then accept with the chain's Metropolis-Hastings rule or restore the move.
+ * Kernel choice and neighborhood-size correction are selected together by
+ * run_sampler. Reference: de Oliveira Martins et al. (2008),
+ * doi:10.1371/journal.pone.0002651. */
 int
 mcmc_topol_update (chain_data chain, topology t)
 {
   double sum_l = 0., sum_r = 0., acceptance, transition = 0.;
 	int d_lp = -1, d_rp = -1;
 
-  (*branch_swap) (t, false);
+  chain->topol->branch_swap (t, false);
 
 	if (t->prev) {
 		d_lp = dSPR_topology_l (t, t->prev, chain->split, &(chain->max_dist_split));

@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Approximate SPR, Robinson-Foulds and assignment-based Hdist comparisons.
+ */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 
@@ -21,6 +24,8 @@
 
 #include "topology.h"
 
+#include <limits.h>
+
 const char *
 tree_metric_name (tree_metric metric)
 {
@@ -41,19 +46,26 @@ split_space
 new_split_space (int n)
 {
   split_space split = biomc2_malloc (sizeof *split);
-  split->inodes = n - 3;
-  split->n_leaves = n;
-  split->metric = METRIC_DSPR;
+  *split = (struct split_space_struct) {.inodes = n - 3, .n_leaves = n, .metric = METRIC_DSPR};
   split->work = new_splitset_dSPR (n);
   split->leaf_idx = biomc2_malloc (n * sizeof (int));
   split->leaf_recomb = biomc2_malloc (n * sizeof (int));
-  split->record_leaves = false;
   return split;
+}
+
+static void
+free_hdist_workspace (void *workspace)
+{
+  crpx_assignment_workspace_free (workspace);
 }
 
 void
 del_split_space (split_space split)
 {
+  biomc2_forget_resource (split->hdist_workspace);
+  crpx_assignment_workspace_free (split->hdist_workspace);
+  free (split->hdist_assignment);
+  free (split->hdist_costs);
   del_splitset (split->work);
   free (split->leaf_idx);
   free (split->leaf_recomb);
@@ -141,6 +153,72 @@ dSPR_is_zero_l (topology a, topology b, split_space split)
   return true;
 }
 
+/* Retain the cost matrix and solver scratch for subsequent comparisons. */
+static void
+reserve_hdist_workspace (split_space split, size_t size)
+{
+  if (size <= split->hdist_capacity) return;
+  if (size > SIZE_MAX / sizeof (*split->hdist_costs) / size ||
+      size > SIZE_MAX / sizeof (*split->hdist_assignment))
+    biomc2_raise (CRPX_ERROR_OVERFLOW, "Hdist assignment matrix is too large");
+
+  crpx_assignment_workspace *workspace;
+  crpx_status status = crpx_assignment_workspace_new (size, size, &workspace);
+  if (status != CRPX_OK)
+    biomc2_raise (status, "could not allocate Hdist assignment workspace: %s", crpx_status_string (status));
+  biomc2_track_resource (workspace, free_hdist_workspace);
+  biomc2_forget_resource (split->hdist_workspace);
+  crpx_assignment_workspace_free (split->hdist_workspace);
+  split->hdist_workspace = workspace;
+  split->hdist_costs = biomc2_realloc (split->hdist_costs, size * size * sizeof (*split->hdist_costs));
+  split->hdist_assignment = biomc2_realloc (split->hdist_assignment, size * sizeof (*split->hdist_assignment));
+  split->hdist_capacity = size;
+}
+
+/*! \brief Return the minimum scalar split assignment cost in leaf-membership units.
+ * Remove identical splits and use min(Hamming, taxa - Hamming) for the remaining
+ * pairs. Zero-cost dummy entries retain the historical padding convention.
+ * Equal-cost matchings yield the same scalar result. The separate dSPR pruning
+ * heuristic still uses its original solver because the selected pairs matter.
+ * For k unmatched splits and w bitset words, time is O(k^2*w + k^3) after
+ * removing agreements, and the cached assignment matrix uses O(k^2) storage. */
+static int
+hdist_topology (split_space split)
+{
+  splitset work = split->work;
+  int taxa = work->g_split[0]->n->bits;
+  work->n_agree = 0;
+  bipsize_resize (work->agree[0]->n, taxa);
+  bipsize_resize (work->prune->n, taxa);
+  split_create_agreement_list (work);
+  split->rfdistance = work->n_g;
+
+  size_t rows = (size_t) work->n_g;
+  size_t columns = (size_t) work->n_s;
+  size_t size = MAX (rows, columns);
+  if (!size) return 0;
+  reserve_hdist_workspace (split, size);
+  for (size_t row = 0; row < size; row++) {
+    for (size_t column = 0; column < size; column++) {
+      int cost = 0;
+      if (row < rows && column < columns) {
+        bipartition_XOR (work->prune, work->g_split[row], work->s_split[column], true);
+        int differences = work->prune->n_ones;
+        cost = MIN (differences, taxa - differences);
+      }
+      split->hdist_costs[row * size + column] = cost;
+    }
+  }
+
+  double total;
+  crpx_status status = crpx_assignment_jv_with_workspace (split->hdist_workspace, split->hdist_costs, size, size,
+                                                         split->hdist_assignment, &total);
+  if (status != CRPX_OK)
+    biomc2_raise (status, "could not solve Hdist assignment: %s", crpx_status_string (status));
+  if (total > INT_MAX) biomc2_raise (CRPX_ERROR_OVERFLOW, "Hdist exceeds the supported range");
+  return (int) total;
+}
+
 int
 dSPR_topology_l (topology a, topology b, split_space split, int *max)
 {
@@ -149,6 +227,7 @@ dSPR_topology_l (topology a, topology b, split_space split, int *max)
   split->rfdistance = 0;
   if (dSPR_is_zero_l (a, b, split)) return 0;
   if (!*max) return 1;
+  if (split->metric == METRIC_HDIST) return hdist_topology (split);
   /* The splits are already sorted for equality. Count shared edges in one pass. */
   while (i < w->n_g && j < w->n_s) {
     int cmp = compare_splitset_bipartition_increasing (&w->g_split[i], &w->s_split[j]);
@@ -158,7 +237,6 @@ dSPR_topology_l (topology a, topology b, split_space split, int *max)
   }
   split->rfdistance = w->n_g - common; /* historical half-RF column in biomc2.distance */
   if (split->metric == METRIC_RF) return 2 * split->rfdistance;
-  if (split->metric == METRIC_HDIST) return rf_hdist_topology_lowlevel (w, false);
   if (!split->record_leaves && split->rfdistance == 1) return 1;
   w->leaf_idx = split->record_leaves ? split->leaf_idx : NULL;
   w->leaf_recomb = split->leaf_recomb;

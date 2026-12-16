@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Multiword split representations and bit-set operations for labelled trees.
+ */
 /*
  * This file is part of guenomu, a hierarchical Bayesian procedure to estimate the distribution of species trees based
  * on multi-gene families data.

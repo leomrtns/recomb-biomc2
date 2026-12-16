@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Interfaces for reversible unrooted SPR and NNI proposal operations. */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 
@@ -38,10 +41,6 @@ bool spr_apply_multiple_moves_eulertour (topology p, int n_moves);
 /*! \brief Apply a series of SPR operations avoiding previously used rune or regraft
  * branches. */
 bool spr_apply_multiple_moves (topology p, int n_moves);
-
-/*! \brief Apply one branch swapping, which may be spr_apply_random_move_spr()
- * or spr_apply_random_move_nni() according to run_sampler.c */
-extern void (*branch_swap) (topology p, bool done);
 
 /*! \brief Apply SPR operation restricted to internal nodes (unused). */
 void spr_apply_random_move_internal (topology p, bool done);

@@ -1,7 +1,14 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later */
+/*! \file main_distance.c
+ * \brief Execute the distance workflow inside the recoverable context boundary.
+ */
 #include "spr.h"
+#include <limits.h>
+#include <errno.h>
 
 int
-main (int argc, char **argv)
+biomc2_distance_main (int argc, char **argv)
 {
 	clock_t time0, time1, time2 = 0;
 	struct tms times_buf;
@@ -15,11 +22,19 @@ main (int argc, char **argv)
 	time0 = clock ();
 	
 	if (argc != 3)
-		biomc2_error (" USAGE: %s <tree file> <number of replicates>", basename (argv[0]));
+		biomc2_error (" USAGE: %s <tree file> <number of replicates>", argv[0]);
 
-	sscanf (argv[2], " %d ", &no_replicates);
+  /* Reject malformed counts before allocating tree or random state. */
+  char *end;
+  errno = 0;
+  long replicates = strtol (argv[2], &end, 10);
+  while (isspace ((unsigned char)*end)) end++;
+  if (errno || end == argv[2] || *end || replicates < 1 || replicates > INT_MAX)
+    biomc2_error ("number of replicates must be a positive integer");
+  no_replicates = (int)replicates;
 
 	random_number = new_biomc2_rng ();
+  if (biomc2_current_seed ()) biomc2_rng_seed (random_number, biomc2_current_seed (), 0);
 	
 	treespace = read_nexus_treespace_file (argv[1]);
   j = biomc2_rng_uniform_int (random_number, treespace->ntrees);
@@ -30,7 +45,7 @@ main (int argc, char **argv)
 
 	copy_topology_from_nexus_tree (t1, treespace->T[j]);
 
-  stream = fopen ("spr.trees", "w");
+  stream = biomc2_fopen ("spr.trees", "w");
 	s = topology_to_string (t1);
   fprintf (stream, "#NEXUS\nbegin trees;\n\ntree PAUP0 = [&U] %s\n", s);
 	free (s);

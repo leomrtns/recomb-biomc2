@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * HKY pruning likelihoods and proposal caches with invocation-local traversal scratch. */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  * 
  * leo at lbm ab a u-tokyo ac jp 
@@ -24,13 +27,15 @@
 
 #include "likelihood.h"
 
-/* local variables */
-
-static int site;
-static site_partial *up, *down, *sister, *left, *right;
-
 /* Rescale by an exact power of two before a large clade underflows. Moving
  * the fifth value with the four states also preserves scales on cache swaps. */
+/*! \brief Combine two child messages under the four-state HKY transition matrix.
+ * Each site uses four state likelihoods and one log scale. Power-of-two rescaling
+ * preserves Felsenstein's pruning product while preventing numerical underflow.
+ * Inputs and outputs belong to the caller's phylogeny, and may be used by only
+ * one calculation at a time. Time is O(nchar), with constant extra storage.
+ * Reference: Felsenstein (1981), J. Mol. Evol. 17, 368-376,
+ * doi:10.1007/BF01734359. */
 static void
 combine_partials (phylogeny p, site_partial *out, site_partial *a, site_partial *b)
 {
@@ -52,6 +57,10 @@ combine_partials (phylogeny p, site_partial *out, site_partial *a, site_partial 
   }
 }
 
+/*! \brief Contract upper and lower pruning messages across one HKY edge.
+ * Returns the logarithm of the equilibrium-weighted edge likelihood, including
+ * both stored log scales. The four DNA states give constant time and storage.
+ * Reference: Felsenstein (1981), doi:10.1007/BF01734359. */
 static double
 log_site_likelihood (phylogeny p, const double *upper, const double *lower)
 {
@@ -94,9 +103,9 @@ update_Q_eigenvalues (phylogeny p, double kappa)
  *  to
  *  \f[ Prob(j/i,\lambda)=\int Prob(j/i,t)p(t/\lambda)\, \mathrm{d}t \f]
  *  Assuming 
- *  \f[ p(t/\lambda)\mathrm{d}t=\frac1{\lambda} e^{\frac{t}{\lambda}}\mathrm{d}t \f]
+ *  \f[ p(t/\lambda)\mathrm{d}t=\frac1{\lambda} e^{-\frac{t}{\lambda}}\mathrm{d}t \f]
  *  and the HKY model \f$ Prob(j/i)\f$ reduces to
- *  \f[ Prob(j/i,\lambda)=\sum_{i=1}^4\frac{Z_i Z_i^{-1}}{1 - \psi_i \lambda} \f]
+ *  \f[ Prob(j/i,\lambda)=\sum_{i=1}^4\frac{Z_i Z_i^{-1}}{1 + \psi_i \lambda} \f]
  *  where \f$Z_i \f$ is the matrix of eigenvectors and \f$\psi_i \f$ are the
  *  eigenvalues for the HKY model.
  */
@@ -123,10 +132,18 @@ update_Q_matrix (phylogeny p, double lambda)
  *  \return (double) \f$l=\sum_ilog(L^i)\f$
  */
 
+/*! \brief Evaluate every segment covered by a proposed topology.
+ * The postorder pruning pass fills proposal buffers, then contracts at the
+ * ingroup edge and sums site-pattern weights. It mutates proposal fields only.
+ * Traversal pointers and site counters have invocation lifetime, allowing
+ * simultaneous calculations on independent phylogenies. Complexity is
+ * O(nodes * site patterns * segments).
+ * Reference: de Oliveira Martins et al. (2008), doi:10.1371/journal.pone.0002651. */
 void
 ln_likelihood (phylogeny *p, topology t)
 {
-  int i;
+  int i, site;
+  site_partial *up, *down;
 	t->likelihood_proposal = 0.;
 
   update_likelihood (p, t->root->left, t);
@@ -143,10 +160,15 @@ ln_likelihood (phylogeny *p, topology t)
 	}
 }
 
+/*! \brief Fill downward proposal messages in postorder for covered segments.
+ * Recursion visits each internal node once and combines its two child messages.
+ * Child pointers are automatic locals so independent recursive traversals share
+ * no scratch state. Time is O(subtree nodes * site patterns * segments). */
 void
 update_likelihood (phylogeny *p, topol_node this, topology t)
 {
 	int i;
+  site_partial *left, *right;
 	if (this->left->internal)  update_likelihood (p, this->left, t);
 	if (this->right->internal) update_likelihood (p, this->right, t);
 
@@ -176,10 +198,15 @@ accept_likelihood (phylogeny *p, topology t)
 		update_accepted_likelihood (p, t->root->left->right, t->root, t);
 }	
 
+/*! \brief Refresh upward messages after a complete topology likelihood commit.
+ * Each child's message combines its parent's upward message and its sister's
+ * committed downward message. Preorder propagation updates caller-owned cache
+ * buffers in O(subtree nodes * site patterns * segments) time. */
 void
 update_accepted_likelihood (phylogeny *p, topol_node this, topol_node upnode, topology t)
 {
 	int i;
+  site_partial *up, *sister;
 
 	for (i=t->first_segment; i <= t->last_segment; i++) {
 		
@@ -194,10 +221,16 @@ update_accepted_likelihood (phylogeny *p, topol_node this, topol_node upnode, to
   if (this->right->internal) update_accepted_likelihood (p, this->right, this, t);
 }
 
+/*! \brief Evaluate a topology proposal using unaffected cached subtrees.
+ * The u_done/d_done flags identify the smallest dirty region. Recompute its
+ * downward messages, contract across its upper edge and sum covered segments.
+ * Clean caches retain their accepted values. The worst-case complexity equals
+ * full pruning, while a local SPR or NNI can visit fewer nodes. */
 void
 ln_likelihood_moved_branches (phylogeny *p, topology t)
 {
-	int i;
+	int i, site;
+  site_partial *up, *down;
 	topol_node ingroup = t->root->left;
 	t->likelihood_proposal = 0.;
 
@@ -239,10 +272,15 @@ ln_likelihood_moved_branches (phylogeny *p, topology t)
 	}
 }
 
+/*! \brief Recompute downward proposal messages only across dirty branches.
+ * A child marked d_done contributes its committed message, otherwise its next
+ * cache slot supplies the proposal. Recursion and message selectors are local
+ * to this call. Worst-case time is O(subtree nodes * site patterns * segments). */
 void
 update_likelihood_moved_branches (phylogeny *p, topol_node this, topology t)
 {
 	int i;
+  site_partial *left, *right;
 	if ((this->left->internal) && (!(this->left->d_done))) {
 		update_likelihood_moved_branches (p, this->left, t);
 	}
@@ -317,10 +355,15 @@ accept_likelihood_moved_branches (phylogeny *p, topology t)
  */
 }	
 
+/*! \brief Advance dirty upward cache slots after accepting a topology proposal.
+ * Combine the parent's current upper message with the sister's current lower
+ * message, mark this node clean, then propagate into internal descendants.
+ * The procedure mutates only the supplied topology and phylogeny caches. */
 void
 update_accepted_likelihood_moved_branches (phylogeny *p, topol_node this, topol_node upnode, topology t)
 {
 	int i;
+  site_partial *up, *sister;
 
 	for (i=t->first_segment; i <= t->last_segment; i++) {
     p[i]->l[this->id]->u_current = p[i]->l[this->id]->u_current->next;
@@ -337,9 +380,15 @@ update_accepted_likelihood_moved_branches (phylogeny *p, topol_node this, topol_
 	if (this->right->internal) update_accepted_likelihood_moved_branches (p, this->right, this, t);
 }
 
+/*! \brief Evaluate a rate or kappa proposal for one segment.
+ * Rebuild downward messages under the proposed transition matrix while leaving
+ * accepted cache slots intact, then contract the root edge with site weights.
+ * Traversal scratch is invocation-local. Time is O(nodes * site patterns). */
 void
 ln_likelihood_proposal (phylogeny p, topology t)
 {
+  int site;
+  site_partial *up, *down;
 	p->likelihood_proposal = 0.;
 
 	update_likelihood_proposal (p, t->root->left);
@@ -352,9 +401,13 @@ ln_likelihood_proposal (phylogeny p, topology t)
 	}
 }
 
+/*! \brief Fill the next accepted-cache slot for a segment parameter proposal.
+ * Postorder recursion combines children using the proposed HKY transition
+ * matrix. Scratch pointers are local. Time is O(subtree nodes * site patterns). */
 void
 update_likelihood_proposal (phylogeny p, topol_node this)
 {
+  site_partial *left, *right;
 	if (this->left->internal)  update_likelihood_proposal (p, this->left);
 	if (this->right->internal) update_likelihood_proposal (p, this->right);
 	
@@ -379,9 +432,14 @@ accept_likelihood_proposal (phylogeny p, topology t)
 }	
 
 
+/*! \brief Propagate upward messages after accepting segment parameters.
+ * Each preorder step combines an accepted parent message and sister message,
+ * using caller-owned buffers and invocation-local selectors.
+ * Time is O(subtree nodes * site patterns). */
 void
 update_accepted_likelihood_proposal (phylogeny p, topol_node this, topol_node upnode)
 {
+  site_partial *up, *sister;
 	up     = p->l[upnode->id]->u_accepted->lk;
 	sister = p->l[this->sister->id]->d_accepted->lk;
 	

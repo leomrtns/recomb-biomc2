@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Split matching and pruning for approximate SPR reconstruction.
+ */
 /*
  * This file is part of guenomu, a hierarchical Bayesian procedure to estimate the distribution of species trees based
  * on multi-gene families data.
@@ -18,11 +21,6 @@
 int compare_splitset_bipartition_increasing (const void *a1, const void *a2);
 /*! \brief function used by qsort for a vector of bipartitions (from larger to smaller) */
 int compare_splitset_bipartition_decreasing (const void *a1, const void *a2);
-/*! \brief copies bipartion information of internal nodes to splitset, "unroots" the bipartitions and order the resulting vectors */
-int rf_hdist_topology_lowlevel (splitset split, bool exit_at_rf);
-int dSPR_topology_lowlevel (splitset split);
-/*! \brief vector with pointers to bipartitions that are identical on both trees */
-void split_create_agreement_list (splitset split);
 void split_remove_agree_edges (splitset split, bipartition *b, int *nb);
 void split_remove_duplicates (bipartition *b, int *nb);
 void split_compress_agreement (splitset split);
@@ -50,7 +48,7 @@ new_splitset (int nleaves)
   split->prune = NULL;
   split->h = NULL; /* hungarian method for bipartite matching; unused unless for tree distance */
   split->match = false;
-  split->spr = split->spr_extra = split->rf = split->hdist = split->hdist_reduced = 0;
+  split->spr = split->spr_extra = split->hdist_reduced = 0;
 
   split->g_split = (bipartition*) biomc2_malloc (split->size * sizeof (bipartition));
   split->s_split = (bipartition*) biomc2_malloc (split->size * sizeof (bipartition));
@@ -132,25 +130,6 @@ int
 compare_splitset_bipartition_decreasing (const void *a1, const void *a2)
 {
   return compare_splitset_bipartition_increasing (a2, a1);
-}
-
-int
-rf_hdist_topology_lowlevel (splitset split, bool exit_at_rf)
-{
-  split->hdist_reduced = split->hdist = split->rf = 0;
-  split->n_agree = split->n_disagree = 0;
-  bipsize_resize (split->disagree[0]->n, split->g_split[0]->n->bits);
-  bipsize_resize (split->agree[0]->n,    split->g_split[0]->n->bits);
-  split_create_agreement_list (split);  // vector of identical bipartitions
-  // Importantly, here we do NOT call split_compress_agreement()
-  split->rf = split->n_g + split->n_s;
-  if (exit_at_rf) return split->rf;
-  if (!split->rf) return 0; // all edges were in agreement
-  split->match = true; // only calculate hdist_reduced if match == True (first time)
-  split_create_disagreement_list (split); // vector of smallest disagreements
-  split_disagreement_assign_match (split); /* assignment matching between edges using hungarian method (split->hdist_reduced after first time) */
-  split->hdist = split->hdist_reduced;
-  return split->hdist; /* do not calculate SPR, exit now */
 }
 
 int

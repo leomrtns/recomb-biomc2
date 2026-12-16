@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Centroid and quantile estimates of posterior tree mosaics.
+ */
 /* Copyright (C) 2006  Leonardo de Oliveira Martins
  *
  * leo at lbm ab a u-tokyo ac jp

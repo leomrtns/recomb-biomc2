@@ -1,3 +1,6 @@
+/* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Model parameters, chain-owned caches and immutable acceptance labels. */
 /*! 
  * Copyright (C) 2006	Leonardo de Oliveira Martins
  * 
@@ -57,9 +60,9 @@ typedef struct
 } acceptance_frequency;
 
 /*! \brief Strings with names of acceptance moves (long version). */
-extern char *acceptance_names[AFREQSIZE];
+extern const char *const acceptance_names[AFREQSIZE];
 /*! \brief Strings with names of acceptance moves (short version, for headers). */
-extern char *a_names[AFREQSIZE];
+extern const char *const a_names[AFREQSIZE];
 
 typedef struct chain_data_struct* chain_data;
 

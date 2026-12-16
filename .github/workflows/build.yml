@@ -1,8 +1,88 @@
+# Copyright (C) 2026 Leonardo de Oliveira Martins
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Exercise each Curupixa dependency mode and the installed Conda package.
 name: Build and test
 on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  cmake:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        dependency: [fetch, local, system]
+        shared: ["OFF", "ON"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+      - name: Prepare the latest Curupixa source
+        if: matrix.dependency != 'fetch'
+        run: git clone --depth 1 https://github.com/leomrtns/curupixa.git "$RUNNER_TEMP/curupixa"
+      - name: Install Curupixa for package discovery
+        if: matrix.dependency == 'system'
+        env:
+          BIOMC2_SHARED: ${{ matrix.shared }}
+        run: |
+          cmake -S "$RUNNER_TEMP/curupixa" -B "$RUNNER_TEMP/curupixa-build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/curupixa-install" \
+            -DBUILD_SHARED_LIBS="$BIOMC2_SHARED" \
+            -DCURUPIXA_BUILD_GENE_SPECIES=OFF \
+            -DCURUPIXA_BUILD_INFERENCE=OFF \
+            -DCURUPIXA_BUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/curupixa-build" --parallel 4
+          cmake --install "$RUNNER_TEMP/curupixa-build"
+      - name: Configure biomc2
+        env:
+          BIOMC2_DEPENDENCY: ${{ matrix.dependency }}
+          BIOMC2_SHARED: ${{ matrix.shared }}
+        run: |
+          dependency_options=()
+          case "$BIOMC2_DEPENDENCY" in
+            local)
+              dependency_options+=("-DFETCHCONTENT_SOURCE_DIR_CURUPIXA=$RUNNER_TEMP/curupixa")
+              ;;
+            system)
+              dependency_options+=("-DCURUPIXA_USE_SYSTEM=ON" "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/curupixa-install")
+              ;;
+          esac
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/biomc2-install" \
+            -DBUILD_SHARED_LIBS="$BIOMC2_SHARED" \
+            "${dependency_options[@]}"
+      - name: Build and test
+        run: |
+          cmake --build build --parallel 4
+          ctest --test-dir build --output-on-failure
+      - name: Test installed commands
+        run: |
+          cmake --install build
+          BIOMC2_BINDIR="$RUNNER_TEMP/biomc2-install/bin" python3 tests/regression.py
+      - name: Test the installed C API package
+        run: |
+          cmake -S tests/cmake/installed -B "$RUNNER_TEMP/biomc2-consumer" \
+            "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/biomc2-install;$RUNNER_TEMP/curupixa-install"
+          cmake --build "$RUNNER_TEMP/biomc2-consumer" --parallel 4
+          ctest --test-dir "$RUNNER_TEMP/biomc2-consumer" --output-on-failure
+      - name: Test parent-provided Curupixa targets
+        if: matrix.dependency == 'local'
+        env:
+          BIOMC2_SHARED: ${{ matrix.shared }}
+        run: |
+          cmake -S tests/cmake/parent -B "$RUNNER_TEMP/biomc2-parent" \
+            -DBUILD_SHARED_LIBS="$BIOMC2_SHARED" \
+            -DBIOMC2_TEST_CURUPIXA_SOURCE="$RUNNER_TEMP/curupixa" \
+            -DFETCHCONTENT_SOURCE_DIR_CURUPIXA="$RUNNER_TEMP/intentionally-missing"
+          cmake --build "$RUNNER_TEMP/biomc2-parent" --target biomc2_consumer --parallel 4
+          ctest --test-dir "$RUNNER_TEMP/biomc2-parent" --output-on-failure
+      - name: Check shared source integrity
+        if: matrix.dependency == 'local'
+        run: test -z "$(git -C "$RUNNER_TEMP/curupixa" status --porcelain --untracked-files=all)"
   conda:
     strategy:
       matrix:
