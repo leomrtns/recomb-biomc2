@@ -7,6 +7,8 @@ The model is described in these publications.
 - Leonardo de Oliveira Martins and Hirohisa Kishino (2010). Distribution of distances between topologies and its effect on detection of phylogenetic recombination. *Annals of the Institute of Statistical Mathematics* 62, 145–159. [doi:10.1007/s10463-009-0259-8](https://doi.org/10.1007/s10463-009-0259-8)
 
 Version 2 supports trees spanning multiple 64-bit words and offers RF and Hdist alongside the default approximate dSPR. The likelihood calculation retains the HKY model integrated over exponentially distributed branch lengths.
+
+The Docsify tutorials derive possible faster inference methods, including distance-weighted Viterbi decoding, and ways to reduce candidate partition grids according to topology information. They explain how one retained boundary can represent a recombination distance greater than one, with uncertainty about the individual event locations. These methods are proposed extensions. [Faster inference](docs/inference-alternatives.md) · [Candidate partitions](docs/partition-candidates.md)
 ## Requirements
 
 | Component | Requirements |
@@ -211,4 +213,4 @@ The docsify site under `docs` describes the statistical methods, runtime API, Cu
 
 For a debug build with GCC or Clang, pass `-DCMAKE_C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"` and `-DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"`. Numerical rescaling is required for large-tree likelihoods. Optimisation flags that discard IEEE floating-point semantics, such as `-ffast-math`, need separate validation.
 ## Licence
-The C sources declare GPL version 2 or later, and `COPYING` contains GPL version 2. The adapted split and assignment code retains its original copyright notices.
+biomc2 is distributed under the MIT License. See `COPYING` for the full terms. Curupixa and libyaml also use MIT project licences, and their dependency attribution notices are retained.

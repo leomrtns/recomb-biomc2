@@ -1,5 +1,6 @@
 /* Copyright (C) 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later */
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms. */
 /*! \file context.c
  * \brief Scoped recovery, resource ownership and diagnostic delivery for C callers.
  *

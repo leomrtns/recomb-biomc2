@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Leonardo de Oliveira Martins
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 """Exercise the installed CLI (BIOMC2_BINDIR) or the current CMake build."""
 import csv
 import math

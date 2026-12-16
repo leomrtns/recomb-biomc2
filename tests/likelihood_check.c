@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later */
-/* Compare full, cached and remapped likelihoods with independent long-double pruning. */
+ * SPDX-License-Identifier: MIT */
+/* Compare likelihood and assignment calculations against independent references. */
 #include "chain_data.h"
 
 static long double
@@ -53,10 +53,101 @@ check_score (double score, double expected)
     biomc2_error ("likelihood mismatch: %.15g versus %.15g", score, expected);
 }
 
+/* Exhaustively assign the unused columns to the remaining rows. */
+static double
+minimum_assignment (const double *costs, int size, int row, unsigned used)
+{
+  if (row == size) return 0;
+  double best = INFINITY;
+  for (int column = 0; column < size; column++) {
+    unsigned bit = 1U << column;
+    if (!(used & bit)) {
+      double score = costs[row * size + column] + minimum_assignment (costs, size, row + 1, used | bit);
+      if (score < best) best = score;
+    }
+  }
+  return best;
+}
+
+static void
+check_assignment (void)
+{
+  enum { CAPACITY = 7 };
+  hungarian assignment = new_hungarian (CAPACITY);
+  const int dimensions[] = {1, 6, 2, 7, 3, 1, 5, 4};
+  uint32_t random = 15;
+  for (size_t i = 0; i < sizeof dimensions / sizeof *dimensions; i++) {
+    int size = dimensions[i];
+    for (int trial = 0; trial < 20; trial++) {
+      double costs[CAPACITY * CAPACITY];
+      int real_rows = size - (trial % 4 == 0 && size > 1);
+      int real_columns = size - (trial % 4 == 1 && size > 1);
+      for (int row = 0; row < size; row++) for (int column = 0; column < size; column++) {
+        random = UINT32_C (1664525) * random + UINT32_C (1013904223);
+        double cost = row < real_rows && column < real_columns ? (random >> 12) % 7 : 0;
+        costs[row * size + column] = assignment->cost[row * size + column] = cost;
+      }
+      double result = hungarian_solve (assignment, size);
+      if (result != minimum_assignment (costs, size, 0, 0))
+        biomc2_error ("assignment cost disagrees with exhaustive matching for size %d", size);
+      if (memcmp (costs, assignment->cost, (size_t)size * size * sizeof (*costs)))
+        biomc2_error ("invalid mutation of the assignment cost matrix");
+      double selected = 0;
+      unsigned used = 0;
+      for (int row = 0; row < size; row++) {
+        size_t column = assignment->col_mate[row];
+        if (column >= (size_t)size || (used & (1U << column))) biomc2_error ("invalid assignment permutation");
+        used |= 1U << column;
+        selected += costs[row * size + column];
+      }
+      if (selected != result) biomc2_error ("assignment does not realize the reported optimum");
+    }
+  }
+  del_hungarian (assignment);
+}
+
+static void
+check_line_reader (void)
+{
+  FILE *stream = tmpfile ();
+  if (!stream) biomc2_error ("could not create line-reading test file");
+  char *buffer = NULL;
+  size_t capacity = 0;
+  if (biomc2_getline (&buffer, &capacity, stream) != -1 || !buffer || *buffer)
+    biomc2_error ("empty stream did not return clean EOF");
+  free (buffer);
+  if (fclose (stream)) biomc2_error ("could not close line-reading test file");
+
+  stream = tmpfile ();
+  if (!stream) biomc2_error ("could not create line-reading test file");
+  char long_line[514];
+  memset (long_line, 'x', sizeof long_line - 2);
+  long_line[sizeof long_line - 2] = '\n';
+  long_line[sizeof long_line - 1] = '\0';
+  if (fputs (long_line, stream) == EOF || fputs ("lf\ncr\rcrlf\r\nunterminated", stream) == EOF || fseek (stream, 0, SEEK_SET))
+    biomc2_error ("could not initialise line-reading test file");
+
+  capacity = 1;
+  buffer = biomc2_malloc (capacity);
+  const char *expected[] = {long_line, "lf\n", "cr\n", "crlf\n", "\n", "unterminated"};
+  for (size_t i = 0; i < sizeof expected / sizeof *expected; i++) {
+    int length = biomc2_getline (&buffer, &capacity, stream);
+    if (length != (int)strlen (expected[i]) || strcmp (buffer, expected[i]))
+      biomc2_error ("line-reading test disagreed on line %zu", i + 1);
+    if (capacity <= (size_t)length) biomc2_error ("line buffer lacks room for its terminator");
+  }
+  if (biomc2_getline (&buffer, &capacity, stream) != -1 || *buffer)
+    biomc2_error ("partial final line was returned more than once");
+  free (buffer);
+  if (fclose (stream)) biomc2_error ("could not close line-reading test file");
+}
+
 int
 main (int argc, char **argv)
 {
   if (argc != 2) return EXIT_FAILURE;
+  check_assignment ();
+  check_line_reader ();
   random_number = new_biomc2_rng ();
   biomc2_rng_seed (random_number, UINT64_C (1234567), 0);
   nexus_treespace trees = read_nexus_treespace_file (argv[1]);

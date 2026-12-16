@@ -1,5 +1,6 @@
 /* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later */
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms. */
 /*! \file main_sprdist.c
  * \brief Execute the sprdist workflow inside the recoverable context boundary.
  */
@@ -27,7 +28,7 @@ biomc2_sprdist_main (int argc, char **argv)
 
   fprintf (stderr, "|\t %s\n| Recombination detection program based on segment-wise topology distance\n", ProgramVersion);
   fprintf (stderr, "|\t Leonardo de Oliveira Martins and Hirohisa Kishino\n|\n");
-  fprintf (stderr, "| This program is protected by the GPL license \n|\n");
+  fprintf (stderr, "| This program is distributed under the MIT License \n|\n");
 
 
   /* read topologies information */

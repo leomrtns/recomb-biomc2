@@ -1,5 +1,5 @@
 /* Copyright (C) 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: MIT
  * Exercise the public context API through exported and parent-provided targets. */
 
 #ifdef BIOMC2_TEST_BUILD_TREE

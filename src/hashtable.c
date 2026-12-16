@@ -1,5 +1,6 @@
 /* Copyright (C) 2006 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Index NEXUS taxon labels with Curupixa's deterministic hash table. */
 
 #include "hashtable.h"

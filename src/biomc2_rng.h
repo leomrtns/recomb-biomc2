@@ -1,5 +1,6 @@
 /* Copyright (C) 2006 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Declare caller-owned random streams and uniform draws. */
 
 #ifndef BIOMC2_RNG_H

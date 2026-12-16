@@ -1,6 +1,6 @@
 #!/bin/sh
 # Copyright (C) 2026 Leonardo de Oliveira Martins
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 # Build and validate the CMake package with the current Curupixa main branch.
 set -eu
 export TMPDIR="$SRC_DIR/build-tmp"

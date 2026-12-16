@@ -3,6 +3,8 @@
 - [Configuration and CLI](configuration.md)
 - [Posterior outputs](outputs.md)
 - [Statistical methods](methods.md)
+- [Faster inference tutorial](inference-alternatives.md)
+- [Candidate partition tutorial](partition-candidates.md)
 - [Runtime API](api.md)
 - [Curupixa migration](curupixa.md)
 - [Source and method map](source-map.md)

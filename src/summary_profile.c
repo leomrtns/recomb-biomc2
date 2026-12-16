@@ -1,5 +1,6 @@
 /* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later */
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms. */
 /*! \file summary_profile.c
  * \brief Export weighted posterior breakpoint profiles and count distributions.
  *

@@ -1,5 +1,6 @@
 /* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Metropolis-Hastings topology and breakpoint updates for a single chain. */
 #include "update_chain.h"
 

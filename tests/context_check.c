@@ -1,5 +1,5 @@
 /* Copyright (C) 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: MIT
  * Exercise recoverable API errors, callback reentrancy and independent concurrent workflows. */
 
 #define _POSIX_C_SOURCE 200809L

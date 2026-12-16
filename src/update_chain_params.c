@@ -1,4 +1,6 @@
-/* SPDX-License-Identifier: GPL-2.0-or-later
+/* Copyright (C) 2026 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Metropolis-Hastings updates of rate, kappa and distance hyperparameters.
  */
 #include "update_chain.h"

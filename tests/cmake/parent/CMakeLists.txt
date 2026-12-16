@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Leonardo de Oliveira Martins
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 # Verify parent-owned Curupixa targets bypass biomc2 dependency discovery.
 
 cmake_minimum_required(VERSION 3.16)

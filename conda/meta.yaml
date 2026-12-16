@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Leonardo de Oliveira Martins
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 # Package the CLI tools and R plotter using the CMake dependency workflow.
 package:
   name: biomc2
@@ -33,6 +33,6 @@ test:
     - BIOMC2_BINDIR="$PREFIX/bin" python tests/config_summary.py
 about:
   home: https://github.com/leomrtns/recomb-biomc2
-  license: GPL-2.0-or-later
+  license: MIT
   license_file: COPYING
   summary: Bayesian inference of recombination breakpoints from phylogenetic incongruence

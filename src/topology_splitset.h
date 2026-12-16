@@ -1,18 +1,11 @@
-/* SPDX-License-Identifier: GPL-2.0-or-later
+/* Copyright (C) 2009 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Assignment and splitset workspaces for tree distances.
  */
 /*
  * This file is part of guenomu, a hierarchical Bayesian procedure to estimate the distribution of species trees based
  * on multi-gene families data.
- * Copyright (C) 2009  Leonardo de Oliveira Martins [ leomrtns at gmail.com;  http://www.leomartins.org ]
- *
- * Guenomu is free software; you can redistribute it and/or modify it under the terms of the GNU General Public
- * License as published by the Free Software Foundation; either version 2 of the License, or (at your option) any later
- * version.
- *
- * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
- * details (file "COPYING" or http://www.gnu.org/copyleft/gpl.html).
  */
 
 /*! \file topology_splitset.h
@@ -27,15 +20,15 @@
 #define _biomcmc_topology_splitset_h_
 
 #include "bipartition.h"
+#include <curupixa/assignment.h>
 
 typedef struct hungarian_struct* hungarian;
 struct hungarian_struct
 {
-  int **cost, *col_mate; /*! \brief cost matrix, and col_mate[row] with column match for row */
-  int size,  /*! \brief assignment size. Cost is a square matrix, so size should be an overestimate where "missing" nodes are added w/ cost zero */
-      initial_cost, /*! \brief sum of lowest input cost values for each column. The hungarian method rescales them so that minimum per column is zero */
-      final_cost;   /*! \brief our final cost is on rescaled cost matrix, therefore to restore the "classical" optimal cost one should sum it with initial_cost */
-  int *unchosen_row, *row_dec, *slack_row, *row_mate, *parent_row, *col_inc, *slack; /* aux vectors */
+  int size; /* Maximum matrix dimension. */
+  double *cost; /* Costs packed using the active dimension as the row stride. */
+  size_t *col_mate; /* Column matched to each active row. */
+  crpx_assignment_workspace *workspace;
 };
 
 
@@ -44,21 +37,18 @@ typedef struct splitset_struct* splitset;
 
 struct splitset_struct
 {
-  int size, spr, spr_extra, hdist_reduced;
+  int size, spr, spr_extra;
   int n_g, n_s, n_agree, n_disagree;
   bipartition *g_split, *s_split, *agree, *disagree;
   int *leaf_idx, *leaf_recomb; /* original taxon -> active bit, and optional prune record */
   int cutoff;
   bipartition prune;
-  hungarian h; /* hungarian method for solving the assignment between edges */
-  bool match;  /*! \brief do we want to calculate the minimum cost assignment */
+  hungarian h; /* Assignment workspace for disagreement splits. */
 };
 
 hungarian new_hungarian (int size);
-void hungarian_reset (hungarian p);
-void hungarian_update_cost (hungarian p, int row, int col, int cost);
 void del_hungarian (hungarian p);
-void hungarian_solve (hungarian p, int this_size);
+double hungarian_solve (hungarian p, int this_size);
 
 
 splitset new_splitset_dSPR (int nleaves);

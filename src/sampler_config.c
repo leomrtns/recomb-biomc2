@@ -1,5 +1,6 @@
 /* Copyright (C) 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Resolve sampler options from the CLI, YAML or a historical control file. */
 
 #include "sampler_config.h"

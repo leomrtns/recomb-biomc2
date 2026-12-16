@@ -1,29 +1,11 @@
-/* SPDX-License-Identifier: GPL-2.0-or-later
+/* Copyright (C) 2006 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Internal allocation, input and failure adapters for checked execution.
  */
-/*! 
- * \mainpage 
- * 
- *\section legal Legal Notice
- * 
- * Copyright (C) 2006	Leonardo de Oliveira Martins
- * 
- * leo at lbm ab a u-tokyo ac jp 
- *
- * This program is free software; you can redistribute it and/or
- * modify it under the terms of the GNU General Public License
- * as published by the Free Software Foundation; either version 2
- * of the License, or (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the 
- * Free Software Foundation, Inc., 51 Franklin Street, 
- * Fifth Floor, Boston, MA  02110-1301, USA.
+/*! \mainpage
+ * \section legal Legal Notice
+ * Distributed under the MIT License. See COPYING for the full terms.
  */
 
 /*! \defgroup biomc2_global Global variables/functions
@@ -154,18 +136,14 @@ int compare_int (const void *a, const void *b);
  */
 int compare_double (const void *a, const void *b);
 
-/*! \brief read file line-by-line (like homonymous function from GNU C library)
- *
- * This implementation is originally from the CvsGui project
- * (http://www.wincvs.org/). The explanation from the original file adapted to
- * our system  follows:
- * \verbatim 
-   Read up to (and including) a newline ("\n") from STREAM into *LINEPTR
-   and null-terminate it. *LINEPTR is a pointer returned from
-   malloc (or NULL), pointing to *N characters of space.  It is realloc'd
-   as necessary.  Return the number of characters read (not including the
-   null terminator), or -1 on error or EOF.  
-   \endverbatim
+/*! \brief Read one text line into a reusable, dynamically enlarged buffer.
+ * A carriage return is stored as a line feed. The terminating line feed is
+ * included in the result, followed by a NUL byte. A partial line at EOF is
+ * returned once, and EOF before any bytes or a stream error returns -1.
+ * \param[in,out] lineptr buffer pointer, initially NULL to request allocation
+ * \param[in,out] n allocated buffer capacity in bytes
+ * \param[in] stream readable input stream
+ * \return stored byte count excluding the NUL terminator, or -1
  */
 int biomc2_getline (char **lineptr, size_t *n, FILE *stream);
 

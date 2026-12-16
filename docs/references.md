@@ -1,6 +1,6 @@
 # Scientific references and provenance
 
-The application sources retain their GPL-2.0-or-later notices and original author attribution. Curupixa is distributed under MIT and retains its own incorporated-component notices. Scientific citations describe the models and algorithms used by this program. Source-level ownership and function navigation are recorded in the source map.
+The application sources use the MIT licence and retain original author attribution. Curupixa and libyaml use MIT project licences and retain their incorporated-component notices. Scientific citations describe the models and algorithms used by this program. Source-level ownership and function navigation are recorded in the source map.
 
 ## Recombination model
 
@@ -23,7 +23,7 @@ The application sources retain their GPL-2.0-or-later notices and original autho
 
 - David F. Robinson and Leslie R. Foulds (1981). *Comparison of phylogenetic trees*. Mathematical Biosciences 53(1–2), 131–147. Source of the split symmetric-difference distance. [DOI 10.1016/0025-5564(81)90043-2](https://doi.org/10.1016/0025-5564(81)90043-2)
 - Harold W. Kuhn (1955). *The Hungarian method for the assignment problem*. Naval Research Logistics Quarterly 2(1–2), 83–97. Background for the split assignment computation. [DOI 10.1002/nav.3800020109](https://doi.org/10.1002/nav.3800020109)
-- Roy Jonker and Anton Volgenant (1987). *A shortest augmenting path algorithm for dense and sparse linear assignment problems*. Computing 38, 325–340. Background for the Curupixa assignment solver used by scalar Hdist comparisons. [DOI 10.1007/BF02278710](https://doi.org/10.1007/BF02278710)
+- Roy Jonker and Anton Volgenant (1987). *A shortest augmenting path algorithm for dense and sparse linear assignment problems*. Computing 38, 325–340. Background for the Curupixa assignment solver used by Hdist comparisons and approximate dSPR split matching. [DOI 10.1007/BF02278710](https://doi.org/10.1007/BF02278710)
 
 The splitset assignment and pruning sources retain attribution to guenomu and its later genefam-dist implementation. Their greedy dSPR result depends on the selected disagreement and assignment tie handling. Record the selected metric and software revision with a published analysis. Curupixa's cladistic-distance guide describes differences between its modern checked interfaces and historical variants. [Curupixa cladistic distances](https://github.com/leomrtns/curupixa/blob/main/docs/cladistic-distances.md)
 

@@ -1,5 +1,6 @@
 /* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later */
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms. */
 /*! \file main_distance.c
  * \brief Execute the distance workflow inside the recoverable context boundary.
  */

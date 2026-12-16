@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Leonardo de Oliveira Martins
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 # Configure the supplied eight-taxon example with a reproducible random seed.
 # Resolve these input paths from the directory in which biomc2 runs.
 treefile: paup.tre

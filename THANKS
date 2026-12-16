@@ -1,6 +1,10 @@
 
-The CvsGui project, from where I borrowed the getline() function. 
+Earlier releases used a getline() implementation borrowed from the CvsGui project.
 Homepage: <http://www.wincvs.org/> 
 Download: <http://sourceforge.net/projects/cvsgui>
 
 (incomplete) GSL, Tandy Warnow's group, CBrother,... 
+
+Earlier releases included an assignment implementation adapted through Cyrill
+Stachniss's libhungarian from Stanford GraphBase. The current implementation
+delegates assignment to Curupixa.

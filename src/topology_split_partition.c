@@ -1,18 +1,11 @@
-/* SPDX-License-Identifier: GPL-2.0-or-later
+/* Copyright (C) 2009 Leonardo de Oliveira Martins
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Split matching and pruning for approximate SPR reconstruction.
  */
 /*
  * This file is part of guenomu, a hierarchical Bayesian procedure to estimate the distribution of species trees based
  * on multi-gene families data.
- * Copyright (C) 2009  Leonardo de Oliveira Martins [ leomrtns at gmail.com;  http://www.leomartins.org ]
- *
- * Guenomu is free software; you can redistribute it and/or modify it under the terms of the GNU General Public
- * License as published by the Free Software Foundation; either version 2 of the License, or (at your option) any later
- * version.
- *
- * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
- * details (file "COPYING" or http://www.gnu.org/copyleft/gpl.html).
  */
 
 #include "topology_splitset.h"
@@ -46,9 +39,8 @@ new_splitset (int nleaves)
   split->n_agree = split->n_disagree = 0;
   split->leaf_idx = split->leaf_recomb = NULL;
   split->prune = NULL;
-  split->h = NULL; /* hungarian method for bipartite matching; unused unless for tree distance */
-  split->match = false;
-  split->spr = split->spr_extra = split->hdist_reduced = 0;
+  split->h = NULL; /* Allocate assignment only if a comparison has unmatched splits. */
+  split->spr = split->spr_extra = 0;
 
   split->g_split = (bipartition*) biomc2_malloc (split->size * sizeof (bipartition));
   split->s_split = (bipartition*) biomc2_malloc (split->size * sizeof (bipartition));
@@ -76,9 +68,6 @@ new_splitset_dSPR (int nleaves)
   for (i = 1; i < split->size; i++)               split->agree[i]    = new_bipartition_from_bipsize (split->agree[0]->n);
   for (i = 1; i < split->size; i++) split->disagree[i] = new_bipartition_from_bipsize (split->disagree[0]->n);
   split->prune = new_bipartition_from_bipsize (split->disagree[0]->n);
-
-  /* Allocate the assignment matrix only when a comparison has unmatched edges. */
-  split->match = false; /* do we want to calculate the assignment matching cost (using hungarian() )? */
 
   return split;
 }
@@ -136,8 +125,7 @@ int
 dSPR_topology_lowlevel (splitset split)
 {
   bool mismatch = true;
-  split->match = true;
-  split->hdist_reduced = split->spr = split->spr_extra = 0;
+  split->spr = split->spr_extra = 0;
   split->n_agree = split->n_disagree = 0;
   bipsize_resize (split->disagree[0]->n, split->g_split[0]->n->bits);
   bipsize_resize (split->agree[0]->n,    split->g_split[0]->n->bits);
@@ -150,7 +138,7 @@ dSPR_topology_lowlevel (splitset split)
     if (!mismatch) return split->spr;
 
     split_create_disagreement_list (split); // vector of smallest disagreements
-    split_disagreement_assign_match (split); /* assignment matching between edges using hungarian method (split->hdist after first time) */
+    split_disagreement_assign_match (split);
 
     split_remove_duplicates (split->disagree, &(split->n_disagree)); // some elements are equal; this function also qsorts
     split_find_small_disagreement (split);  // could also be one leaf only
@@ -236,37 +224,38 @@ split_create_disagreement_list (splitset split)
 {
   /* Only matched edges can be prune candidates. Keep their bitsets and
    * store the other pairwise comparisons as integer assignment costs. */
-  int g, s;
   int n = MAX (split->n_g, split->n_s);
   if (!split->h || split->h->size < n) {
     del_hungarian (split->h);
     split->h = new_hungarian (n);
   }
-  /* Real cells are overwritten below. Only the padding needs clearing. */
-  for (g=0; g < n; g++) for (s=(g < split->n_g ? split->n_s : 0); s < n; s++)
-    hungarian_update_cost (split->h, g, s, 0);
-  for (g=0; g < split->n_g; g++) for (s=0; s < split->n_s; s++) {
-    bipartition_XOR (split->prune, split->g_split[g], split->s_split[s], true);
-    int ones = split->prune->n_ones;
-    hungarian_update_cost (split->h, g, s, MIN (ones, split->prune->n->bits - ones));
+  for (int g = 0; g < n; g++) {
+    double *row = split->h->cost + (size_t)g * n;
+    int real_columns = g < split->n_g ? split->n_s : 0;
+    for (int s = 0; s < real_columns; s++) {
+      bipartition_XOR (split->prune, split->g_split[g], split->s_split[s], true);
+      int ones = split->prune->n_ones;
+      row[s] = MIN (ones, split->prune->n->bits - ones);
+    }
+    for (int s = real_columns; s < n; s++) row[s] = 0;
   }
 }
 
 void
 split_disagreement_assign_match (splitset split)
 {
-  int g, max_n = MAX (split->n_g, split->n_s);
+  int max_n = MAX (split->n_g, split->n_s);
   hungarian_solve (split->h, max_n);
-  if (split->h->final_cost < 0) biomc2_error ("tree split assignment failed");
-  /* now split->h->col_mate will have the pairs */
-  /* if we do the matching below it becomes much faster, but we may miss the best prune subtrees in a few cases (do not compromise the algo) */
+  /* Only matched real edges contribute prune candidates. Curupixa's choice
+   * among tied optimal assignments can change the resulting prune history. */
   split->n_disagree = 0;
-  for (g = 0; g < max_n; g++) if ((g < split->n_g) && ( split->h->col_mate[g] < split->n_s)) { /* some matchings might be to dummy edges */
-    bipartition_XOR (split->disagree[split->n_disagree], split->g_split[g], split->s_split[split->h->col_mate[g]], true); /* true means to calculate n_ones */
-    bipartition_flip_to_smaller_set (split->disagree[split->n_disagree++]);
-
+  for (int g = 0; g < split->n_g; g++) {
+    size_t s = split->h->col_mate[g];
+    if (s < (size_t)split->n_s) {
+      bipartition_XOR (split->disagree[split->n_disagree], split->g_split[g], split->s_split[s], true);
+      bipartition_flip_to_smaller_set (split->disagree[split->n_disagree++]);
+    }
   }
-  if (split->match) { split->hdist_reduced = split->h->final_cost+split->h->initial_cost; split->match = false; }
 }
 
 void

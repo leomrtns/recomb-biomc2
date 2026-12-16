@@ -1,5 +1,6 @@
 /* Copyright (C) 2006, 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later */
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms. */
 /*! \file main_summary.c
  * \brief Execute the summary workflow inside the recoverable context boundary.
  */
@@ -24,7 +25,7 @@ biomc2_summary_main (int argc, char **argv)
 
   printf ("|\t %s\n| Recombination detection program based on segment-wise topology distance\n", ProgramVersion);
   printf ("|\t Leonardo de Oliveira Martins and Hirohisa Kishino\n");
-  printf ("|\t\t This program is protected by the GPL license\n|\n");
+  printf ("|\t\t This program is distributed under the MIT License\n|\n");
   printf ("| Summary from posterior distribution\n\n");
 
 	random_number = new_biomc2_rng ();

@@ -1,6 +1,6 @@
 # This file is part of biomc2, Bayesian inference of recombination breakpoints.
 # Copyright (C) 2026 Leonardo de Oliveira Martins
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 # Fetch current libyaml only when a usable development installation is absent.
 
 include_guard(GLOBAL)

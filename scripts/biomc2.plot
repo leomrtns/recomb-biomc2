@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # Copyright (C) 2026 Leonardo de Oliveira Martins
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 # Draw weighted posterior breakpoint probabilities, tree distances and pooled intervals.
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) > 2L) stop("Usage: biomc2.plot [breakpoint-profile.tsv] [recomb_freq.pdf]")

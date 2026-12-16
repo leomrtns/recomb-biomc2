@@ -1,6 +1,6 @@
 # This file is part of biomc2, Bayesian inference of recombination breakpoints.
 # Copyright (C) 2026 Leonardo de Oliveira Martins
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: MIT
 # Resolve Curupixa through parent targets, a package installation or FetchContent.
 
 include_guard(GLOBAL)

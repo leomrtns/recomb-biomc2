@@ -1,5 +1,6 @@
 /* Copyright (C) 2026 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Typed sampler inputs shared by the CLI, control readers and both chains. */
 #ifndef BIOMC2_SAMPLER_CONFIG_H
 #define BIOMC2_SAMPLER_CONFIG_H

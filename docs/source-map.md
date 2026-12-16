@@ -232,7 +232,7 @@ The splitset workspace holds both input split lists, agreement/disagreement buff
 | `split_remove_duplicates()` | Sort and compact repeated bitsets in place. |
 | `split_compress_agreement()` | Collapse shared small clades/cherries into the reduced active taxon space. |
 | `split_create_disagreement_list()` | Calculate pairwise smaller-orientation disagreement costs, grow the assignment matrix when needed and clear dummy cells. |
-| `split_disagreement_assign_match()` | Solve the split assignment and collect the selected disagreements and total matching cost. |
+| `split_disagreement_assign_match()` | Solve the split assignment and collect the selected disagreements used by the next pruning step. |
 | `split_find_small_disagreement()` | Choose a small disagreement and populate the pruning bitset. |
 | `split_remove_small_disagreement()` | Remove the chosen taxon subset from the working split vectors and update optional original-taxon records. |
 | `split_minimize_subtrees()` | Simplify compatible reduced subtrees after pruning. |
@@ -243,14 +243,13 @@ The splitset workspace holds both input split lists, agreement/disagreement buff
 
 ### `assignment.c`
 
-The Hungarian workspace owns a square integer cost matrix and its primal/dual matching arrays. `hungarian_solve()` changes the cost matrix while reducing it. Recover the original optimum as `initial_cost + final_cost`, and read the row-to-column solution in `col_mate`. Time is cubic and matrix storage quadratic in the active dimension. [Kuhn reference](references.md#tree-comparison) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/assignment.c)
+The assignment adapter owns a reusable Curupixa Jonker–Volgenant workspace, a row-major double cost matrix and row-to-column matches. Its costs are integer-valued split disagreements with zero-cost padding. Active matrices are packed with their own dimension as the row stride. The solver returns the complete minimum cost and preserves the input matrix. Time is cubic and matrix storage quadratic in the active dimension. [Jonker–Volgenant reference](references.md#tree-comparison) · [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/assignment.c)
 
 | Function | Operation and contract |
 | --- | --- |
-| `new_hungarian()`, `del_hungarian()` | Allocate and release all matrix and matching storage for a fixed maximum dimension. |
-| `hungarian_reset()` | Clear costs, matching scratch and the final-cost accumulator for reuse. |
-| `hungarian_update_cost()` | Assign one matrix entry. Indices at or above the allocated dimension are ignored. |
-| `hungarian_solve()` | Reduce costs, augment the matching and validate dual feasibility. Set `final_cost=-1` on an oversized request or failed consistency check. |
+| `free_assignment_workspace()` | Release an opaque Curupixa workspace during checked error recovery. |
+| `new_hungarian()`, `del_hungarian()` | Allocate and release the matrix, matches and tracked solver workspace for a maximum dimension. |
+| `hungarian_solve()` | Solve the packed active square matrix and return its minimum total. Preserve costs and raise a checked status for invalid dimensions or solver failure. |
 
 ### `spr.c`
 

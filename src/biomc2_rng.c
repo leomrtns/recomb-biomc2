@@ -1,5 +1,6 @@
 /* Copyright (C) 2006 Leonardo de Oliveira Martins
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: MIT
+ * See COPYING for the full MIT License terms.
  * Adapt Biomc2's uniform draws to Curupixa's explicit xoshiro256++ streams. */
 
 #include "biomc2_rng.h"

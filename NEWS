@@ -1,3 +1,18 @@
+Unreleased
+
+The application source and documentation use the MIT License.
+The former local assignment implementation is replaced by Curupixa's cached
+solver. Different optimal assignment ties can change approximate dSPR values,
+candidate pruned leaves and seeded sampler trajectories. Record both application
+and Curupixa revisions for reproducible analyses. RF and scalar Hdist keep their
+existing definitions. The line reader is reimplemented with its existing input
+and ownership conventions.
+
+New Docsify tutorials derive possible distance-weighted Viterbi and posterior
+recursions, rate smoothing and topology-informed candidate partition designs.
+They discuss tree-space normalization, coarse-grid recombination magnitudes,
+identifiability limits and calibration with primary references.
+
 
 2006.12.21
 

@@ -1,25 +1,8 @@
-/* SPDX-License-Identifier: GPL-2.0-or-later
+/* SPDX-License-Identifier: MIT
  * Internal allocation, input and failure adapters for checked execution.
  */
-/* Copyright (C) 2006  Leonardo de Oliveira Martins
- * 
- * leo at lbm ab a u-tokyo ac jp 
- *
- * This program is free software; you can redistribute it and/or
- * modify it under the terms of the GNU General Public License
- * as published by the Free Software Foundation; either version 2
- * of the License, or (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program; if not, write to the 
- * Free Software Foundation, Inc., 51 Franklin Street, 
- * Fifth Floor, Boston, MA  02110-1301, USA.
- */
+/* Copyright (C) 2006-2026 Leonardo de Oliveira Martins
+ * Distributed under the MIT licence in COPYING. */
 
 /*! \file biomc2.c 
  *  \ingroup biomc2_global 
@@ -31,6 +14,7 @@
 
 #include "biomc2.h"
 #include <curupixa/status.h>
+#include <limits.h>
 
 /* The execution boundary owns partially constructed allocations and streams.
  * Low-level callers retain the historical nonreturning error contract. */
@@ -93,65 +77,40 @@ compare_double (const void *a, const void *b)
 	return 0;
 }
 
-/* \brief size, in bytes, when extending the buffer of biomc2_getline() */
-#define MIN_CHUNK 64
+/*! \brief Read one line into caller-owned growable storage.
+ * The byte count includes a consumed line terminator. CR is returned as LF,
+ * with any following LF left for the next call. An unterminated final line is
+ * returned once, while EOF without data and stream errors return -1. The buffer
+ * is NUL-terminated even at EOF. Capacity grows geometrically and ownership
+ * stays with the caller through the checked allocation/recovery layer.
+ * This implementation is written against this interface contract using stdio.
+ */
 int
-biomc2_getline (char **lineptr, size_t *n, FILE *stream)
+biomc2_getline (char **lineptr, size_t *capacity, FILE *stream)
 {
-	size_t nchars_avail;		/* Allocated but unused chars in *LINEPTR.  */
-	char *read_pos;		  /* Where we're reading into *LINEPTR. */
+  if (!lineptr || !capacity || !stream)
+    biomc2_error ("line reading requires a buffer, capacity and input stream");
+  if (!*lineptr || *capacity < 2) {
+    *lineptr = biomc2_realloc (*lineptr, 64);
+    *capacity = 64;
+  }
 
-	if (!lineptr) biomc2_error ("NULL pointer sent to biomc2_getline() as target string");
-	if (!n)       biomc2_error ("string length unavailable to biomc2_getline()");
-	if (!stream)  biomc2_error ("lack of input file in biomc2_getline()");
-
-	if (!(*lineptr)) {
-		*n = MIN_CHUNK;
-		*lineptr = (char *) biomc2_malloc (*n);
-	}
-	nchars_avail = *n;
-	read_pos = *lineptr;
-
-	for (;;) {
-		register int c = getc (stream);
-
-		/* We always want at least one char left in the buffer, since we
-		 * always (unless we get an error while reading the first char)
-		 * NUL-terminate the line buffer.  
-		 */
-		if ((*lineptr + *n) != (read_pos + nchars_avail)) 
-			biomc2_error ("problem setting string size in biomc2_getline()");
-		if (nchars_avail < 2) {
-			size_t offset = (size_t)(read_pos - *lineptr);
-			if (*n > SIZE_MAX / 2) biomc2_error ("input line is too long");
-			if (*n > MIN_CHUNK) (*n) *= 2;
-			else (*n) += MIN_CHUNK;
-
-			nchars_avail = *n - offset;
-			*lineptr = (char *) biomc2_realloc (*lineptr, *n);
-			read_pos = *lineptr + offset;
-			if ((*lineptr + *n) != (read_pos + nchars_avail)) 
-				biomc2_error ("problem setting string size in biomc2_getline()");
-		}
-
-		if (ferror (stream)) return -1;
-
-		if (c == EOF) {
-			/* Return partial line, if any.  */
-			if (read_pos == *lineptr) return -1;
-			else break;
-		}
-
-		if (c == '\r') c = '\n';
-
-		*read_pos++ = c;
-		nchars_avail--;
-
-		if (c == '\n') break;
-	}
-
-	/* Done - NUL terminate and return the number of chars read.  */
-	*read_pos = '\0';
-	return (read_pos - (*lineptr));
+  size_t length = 0;
+  int character;
+  while ((character = fgetc (stream)) != EOF) {
+    if (length == INT_MAX)
+      biomc2_raise (CRPX_ERROR_OVERFLOW, "input line exceeds the supported length");
+    if (length + 1 >= *capacity) {
+      if (*capacity > SIZE_MAX / 2)
+        biomc2_raise (CRPX_ERROR_OVERFLOW, "input line buffer capacity overflows");
+      size_t larger = *capacity * 2;
+      *lineptr = biomc2_realloc (*lineptr, larger);
+      *capacity = larger;
+    }
+    (*lineptr)[length++] = character == '\r' ? '\n' : (char)character;
+    if (character == '\n' || character == '\r') break;
+  }
+  (*lineptr)[length] = '\0';
+  if (ferror (stream) || !length) return -1;
+  return (int)length;
 }
-

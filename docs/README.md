@@ -6,6 +6,8 @@ The command-line programs sample the model, summarise posterior draws, compare t
 
 The sampler reads a flat YAML configuration or legacy controls and accepts explicit CLI overrides. The summariser exports boundary probabilities and distance quantiles together with global descriptive statistics and complete weighted count distributions. [Configuration and CLI](configuration.md) · [Posterior outputs](outputs.md)
 
+Two tutorials develop possible future inference and preprocessing methods. They derive distance-weighted Viterbi and posterior recursions, discuss tree-space normalisation and neighbouring rate regularisation, and construct candidate partition grids from topology information. Coarse grids can preserve a recombination distance greater than one across a retained boundary while leaving the individual event locations unresolved. These are proposed extensions. [Faster inference](inference-alternatives.md) · [Candidate partitions](partition-candidates.md)
+
 Development uses CMake and the current Curupixa `main` branch. The same dependency interface accepts a shared local checkout or an installed CMake package. Curupixa provides reusable runtime and algorithm support. The migration guide records where the sampler retains its own representation or algorithm because posterior sampling and output semantics depend on it. [Build guide](build.md) · [Curupixa integration](curupixa.md)
 
 ```mermaid
@@ -26,4 +28,4 @@ To read these pages locally, serve the `docs` directory and open its HTTP addres
 python3 -m http.server --directory docs 8000
 ```
 
-The C sources are distributed under GPL version 2 or later. Imported and adapted code retains its original attribution. Curupixa uses the MIT licence with its incorporated third-party notices. [biomc2 licence](https://github.com/leomrtns/recomb-biomc2/blob/main/COPYING) · [Curupixa licence](https://github.com/leomrtns/curupixa/blob/main/LICENSE)
+The application is distributed under the MIT licence. Source files retain author attribution. Curupixa and libyaml use MIT project licences with their incorporated third-party notices. [biomc2 licence](https://github.com/leomrtns/recomb-biomc2/blob/main/COPYING) · [Curupixa licence](https://github.com/leomrtns/curupixa/blob/main/LICENSE)
