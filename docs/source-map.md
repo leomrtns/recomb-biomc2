@@ -26,12 +26,13 @@ Independent contexts and their analysis objects may run concurrently. Mutable tr
 | `linked_topol.h` | Pool of topology intervals, available records, fixed proposal backups and the chain-owned NNI/SPR proposal selector. |
 | `spr.h` | In-place unrooted SPR/NNI proposals, repeated-move utilities and stored undo-node contracts. |
 | `chain_data.h` | One chain's segment array, topology list, priors, tuning controls, cached factorials, file handles and acceptance function pointers. |
+| `sampler_config.h` | Owned typed sampler configuration, command action and shared CLI/file-loading interfaces. Path strings belong to the configuration and both chains borrow its resolved values during construction. |
 | `update_chain.h` | Continuous-parameter and topology-block proposal entry points and acceptance counters. |
 | `run_sampler.h` | The file-driven coupled-chain sampling workflow. |
 | `convergence.h` | Per-reference topology/boundary return counters and scaled-regeneration-quantile accumulators. |
 | `empirical_frequency.h` | Compatibility histogram entries with integer values and weights, ordering helpers and mode queries. |
 | `hashtable.h` | Curupixa-backed mapping of taxon strings to integer IDs and the compatibility lookup sentinel. |
-| `summary.h` | Compact weighted posterior draws, topology distributions, breakpoint mosaics and pairwise breakpoint-location losses. |
+| `summary.h` | Compact weighted posterior draws, topology distributions, breakpoint mosaics, location losses and weighted TSV exporters. |
 
 ## Runtime and workflow boundaries
 
@@ -73,13 +74,13 @@ The CLI wrapper creates a context, configures diagnostic formatting and converts
 
 | File and functions | Operation and output |
 | --- | --- |
-| `cli.c` — `main()`, `print_message()` | Dispatch the executable's configured command. Preserve stdout tables and stderr diagnostics through the callback. |
-| `main.c` — `biomc2_sampler_main()` | Validate the control-file argument, prepare a random stream and invoke `run_sampler()`. |
+| `cli.c` — `main()`, `print_message()` | Dispatch the executable's configured command. Preserve stdout tables and stderr diagnostics through the callback. Return failure if writing or flushing either stream fails, including redirected configuration exports. |
+| `main.c` — `biomc2_sampler_main()` | Resolve CLI/file options, execute help/version/configuration-print actions or prepare the selected seed and invoke `run_sampler_from_config()`. |
 | `main_distance.c` — `biomc2_distance_main()` | Read initial trees, repeatedly apply random SPR moves, and write applied/estimated distances and `spr.trees`. |
 | `main_sprdist.c` — `biomc2_sprdist_main()` | Read two tree collections, align taxon IDs, compact duplicates and compare the collections using the selected metric. |
 | `main_sprdist.c` — `remove_duplicate_trees()` | Compact equal topologies in place and store each retained tree's multiplicity in `tfreq`. Return the number of distinct trees. |
 | `main_sprdist.c` — `summarise_treespace()` | Accumulate a dynamically sized distance histogram with pair weights `tfreq1*tfreq2`. For dSPR, also write weighted pruned-leaf frequencies. |
-| `main_summary.c` — `biomc2_summary_main()` | Read posterior files, create the profile and two mosaic estimates, write summary outputs and optionally compare guide trees. |
+| `main_summary.c` — `biomc2_summary_main()` | Read posterior files, export the profile and global posterior distributions, create two mosaic estimates, write summary outputs and optionally compare guide trees. |
 | `main_summary.c` — `print_mosaic_tree_frequencies()` | Write per-segment MAP and second-ranked topology frequencies, estimated mosaic boundaries and the referenced NEXUS trees. |
 | `main_summary.c` — `print_recombinant_leaves()` | Compare adjacent MAP trees with prune recording, write candidate sequence totals and `mosaicTrees-MAP.tre`. |
 | `main_summary.c` — `print_centroid_mosaic_AISMpaper()` | Emit the historical compact `OUTMOSAIC` and `OUTPOSTFREQ` text representation. |
@@ -397,14 +398,38 @@ Evaluation borrows the topology and segment state, writes proposal/current score
 | `mark_d_done()` | Commit lower proposal slots recursively across a fully recomputed subtree. |
 | `mark_d_done_moved_branches()` | Commit only lower slots marked dirty and mark those branches valid. |
 
+### `sampler_config.c`
+
+One typed configuration owns its input-path strings and stores the model controls read by both chains. A shared option schema specifies each name, value count, destination field and validation kind for command-line, YAML and historical control inputs. The loader first records explicit command options, then applies defaults, the optional file and the last explicit value for each option. This makes command options override file settings regardless of their argument position. YAML parsing uses libyaml with its document/parser state registered in the execution resource ledger. Invalid input raises the checked workflow's parse, overflow, allocation or I/O status. [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/sampler_config.c)
+
+| Function | Operation and contract |
+| --- | --- |
+| `biomc2_config_load()` | Construct an owned typed configuration from defaults, an optional input file and explicit command options. Require tree/alignment paths for execution and permit dry configuration printing without them. |
+| `biomc2_config_free()` | Release the path strings and configuration after the workflow or dry action finishes. |
+| `biomc2_config_print()` | Export the resolved settings as a flat YAML configuration for inspection and reuse. |
+| `biomc2_config_help()` | Render the sampler usage, supported long options and their required argument forms. |
+| `key_is()` | Match a bounded option token case-insensitively against a complete schema name. |
+| `find_option()` | Locate an option schema, including the historical `anneal` alias, or return `-1` when absent. |
+| `set_option()` | Convert and validate the schema's values, copy owned paths and replace the typed destination fields. |
+| `strip_legacy_comments()` | Compact a line in place while tracking nested bracket comments across lines. Preserve brackets inside single/double quoted tokens and their escaped quotes/backslashes. Time is linear in the line length. |
+| `read_quoted_legacy_path()` | Decode a quoted path in place, unescaping its enclosing quote and backslash while preserving other backslashes. Reject an unterminated quote or non-whitespace after the closing quote. Return a borrowed pointer into the line buffer. |
+| `read_legacy_config()` | Parse bracket-commented `name=value` controls with exact value counts and optional single/double quoted paths. Reject unclosed bracket comments at EOF. Repeated known keys retain their last value, and unknown legacy names remain inert. |
+| `free_yaml_reader()` | Release the active YAML document, parser storage and reader, including during error recovery. |
+| `yaml_scalar()` | Borrow a scalar node's text while rejecting non-scalars, embedded NULs and null values. |
+| `load_yaml_document()` | Load one document and convert libyaml parser failures to checked allocation, I/O or line-specific parse diagnostics. |
+| `read_yaml_config()` | Validate a single mapping document, reject unknown/duplicate keys, and apply scalar or fixed-width sequence values through the shared schema. |
+| `read_config()` | Open the supplied path, choose YAML for a `.yaml`/`.yml` extension or the historical reader otherwise, and close the stream. |
+| `normalize_config()` | Apply data-independent historical bounds on iteration counts, temperatures and proposal controls. Preserve automatic segment/distance sentinels and diagnose unsupported arithmetic ranges. |
+| `print_yaml_path()` | Quote and escape an owned path for YAML output, preserving punctuation, spaces and control characters. |
+
 ### `chain_data.c`
 
 A chain owns its substitution parameters, segment array, topology pool, split workspace, boundary arrays, priors and parser-transferred labels. Initialisation uses validated alignment/tree dimensions and maps both inputs to one label order. It also selects the data or prior-only likelihood callbacks. [Data and state](methods.md#data-and-state) [Boundary hierarchy](methods.md#boundary-distance-factors-and-hierarchy) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/chain_data.c)
 
 | Function | Operation and contract |
 | --- | --- |
-| `new_chain_data_from_file()` | Apply defaults, read controls and inputs, validate/map taxa, construct all dependent state and evaluate initial segment likelihoods. |
-| `read_biomc_file()` | Parse case-insensitive `name=value` controls after comment removal and validate required numeric forms and names. |
+| `new_chain_data_from_file()` | Load a control file through the shared configuration layer, construct the chain and free the temporary configuration. |
+| `new_chain_data_from_config()` | Copy typed model controls, read tree/alignment inputs, validate/map taxa, resolve data-dependent segmentation/distance bounds and evaluate initial segment likelihoods. |
 | `del_chain_data()` | Release chain-owned labels, segments, topology pool, boundary/prior arrays and cached factorials. |
 | `initialize_breakpoint_chain_data()` | Build $S-1$ candidate positions from CHARSET boundaries or a regular alignment partition. |
 | `initialize_segment_chain_data()` | Map tree IDs, compress patterns, construct segment messages and choose an initial topology and mean-rate estimate. |
@@ -463,7 +488,8 @@ The driver owns both chain states and their convergence records, and its output 
 
 | Function | Operation and contract |
 | --- | --- |
-| `run_sampler()` | Construct two chains, perform warm-up/burn-in/saved sampling, swap temperature labels, report diagnostics and release state. |
+| `run_sampler()` | Retain the filename-based compatibility entry point by loading a shared typed configuration and invoking the configured workflow. |
+| `run_sampler_from_config()` | Construct both chains from one immutable configuration, perform warm-up/burn-in/saved sampling, swap temperature labels, report diagnostics and release state. |
 | `mcmc_setup_initial_values()` | Calculate initial boundary finite-support log normalisers. |
 | `mcmc_set_temperature()` | Set both chains' warm-up inverse temperature according to the logarithmic schedule. |
 | `mcmc_forward_backward()` | Run forward/backward boundary scans and optional extra within-block topology updates, cleaning the linked mosaic between stages. |
@@ -528,4 +554,19 @@ Mosaic estimation operates on the compact summary and its weights. The location-
 
 ### `summary_profile.c`
 
-`write_breakpoint_profile()` writes every candidate boundary for the all-draw and modal-breakpoint-count groups. Each row includes its group weight, positive-distance weight and weighted distance sum. Coldspots receive explicit zero events. These sufficient counts support plotting and further analysis with the appropriate group denominator. [Weighted posterior summaries](methods.md#weighted-posterior-summaries) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/summary_profile.c)
+The exporters operate on compact integer draw arrays and their original multiplicities. The all-draw group includes every draw. The modal group conditions on the original sample's modal breakpoint count. Each temporary `posterior_distribution` owns its aggregated histogram and stores its weight, first moment, positive weight, mode and population standard deviation. These summaries describe posterior spread. Temporal Monte Carlo diagnostics require the original chain ordering. [Weighted posterior summaries](methods.md#weighted-posterior-summaries) [Source](https://github.com/leomrtns/recomb-biomc2/blob/main/src/summary_profile.c)
+
+For a sorted integer support with total weight $W$, `posterior_quantile()` returns the smallest support value reaching cumulative rank $\lceil pW\rceil$. The median uses $p=1/2$ and the interval tails use $p=1/40$ and $39/40$. The convention includes zeros and preserves integer support without interpolation. [Hyndman and Fan (1996), empirical inverse CDF](https://doi.org/10.1080/00031305.1996.10473566)
+
+| Function | Operation and contract |
+| --- | --- |
+| `compare_posterior_value()` | Sort histogram support by its integer value using relational comparisons without subtraction. |
+| `compare_profile_boundary()` | Sort active boundaries and zero-event coldspots by alignment coordinate. |
+| `make_posterior_distribution()` | Select all/modal compact draws, aggregate nonnegative integer values through Curupixa and calculate weighted totals, mean, population SD and smallest-value modal tie break. `NULL` values represent an all-zero boundary. |
+| `posterior_quantile()` | Evaluate an exact rational cumulative rank and return the corresponding inverse-CDF integer quantile. |
+| `write_profile_boundary()` | Write legacy counts and derived breakpoint probability, unconditional/conditional distance means and integer quantiles for one boundary/group. The conditional mean is `NA` when positive weight is zero. Release the temporary histogram. |
+| `write_breakpoint_profile()` | Export every candidate boundary in coordinate order for both groups, retaining the first eight legacy columns and appending derived posterior values and schema version. |
+| `write_posterior_distribution()` | Write the weighted mean, SD, mode, range, quantiles and zero probability to one statistics stream, and complete support counts/probabilities to a distribution stream. |
+| `write_posterior_summaries()` | Export `breakpoint_count` and `total_distance` for both groups to `posterior-summary.tsv` and `posterior-distributions.tsv`, with metric, alignment length and schema metadata. |
+
+Histogram preparation uses $O(J\log J)$ time and $O(J)$ scratch per variable. Per-boundary summaries repeat this work for each candidate boundary and sort the boundary list by coordinate. Counts retain compact-draw multiplicities, and the exporter releases its temporary arrays and histograms after each group.

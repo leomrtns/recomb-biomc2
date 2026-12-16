@@ -11,6 +11,8 @@ include(CMakePackageConfigHelpers)
 include(CTest)
 include(cmake/Curupixa.cmake)
 biomc2_find_curupixa()
+include(cmake/LibYAML.cmake)
+biomc2_find_libyaml()
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   set(biomc2_top_level ON)
@@ -43,6 +45,7 @@ set(biomc2_sampler_sources
   src/update_chain_topology.c
   src/convergence.c
   src/run_sampler.c)
+list(APPEND biomc2_sampler_sources src/sampler_config.c)
 set(biomc2_summary_sources
   src/summary.c
   src/empirical_frequency.c
@@ -75,6 +78,7 @@ target_include_directories(biomc2_library
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/biomc2>)
 target_link_libraries(biomc2_library PUBLIC
   curupixa::core curupixa::runtime curupixa::phylogenetics)
+target_link_libraries(biomc2_library PRIVATE LibYAML::LibYAML)
 
 foreach(command sampler summarise distance sprdist)
   if(command STREQUAL "sampler")
@@ -137,6 +141,7 @@ if(BIOMC2_INSTALL)
   write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/biomc2ConfigVersion.cmake"
     VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
   install(FILES
+    cmake/FindLibYAML.cmake
     "${CMAKE_CURRENT_BINARY_DIR}/biomc2Config.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/biomc2ConfigVersion.cmake"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/biomc2)
@@ -157,6 +162,12 @@ if(BUILD_TESTING)
       "BIOMC2_BINDIR=$<TARGET_FILE_DIR:biomc2>"
       "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression.py")
   set_tests_properties(biomc2_regression PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  add_test(NAME biomc2_config_summary
+    COMMAND "${CMAKE_COMMAND}" -E env
+      "BIOMC2_BINDIR=$<TARGET_FILE_DIR:biomc2>"
+      "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/config_summary.py")
+  set_tests_properties(biomc2_config_summary PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
   add_executable(biomc2_context_check tests/context_check.c)
   target_link_libraries(biomc2_context_check PRIVATE biomc2::biomc2 Threads::Threads)

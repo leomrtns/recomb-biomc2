@@ -107,6 +107,16 @@ where $w=1+\eta$, $M$ is the permitted maximum distance and `WEIGHT` is one. The
 
 The substitution updates use exponential priors for segment $r_s$ and $\kappa_s$, with shared means `prior_rate` and `prior_kappa`. Those shared means in turn receive exponential hyperpriors controlled by `rate` and `kappa` in the control file. Boundary $\lambda_s$ and $\eta_s$ receive gamma hyperpriors specified by `distance` and `penalty`. The local topology-ratio functions cancel distance-factor terms which are unchanged between the proposed and current states.
 
+The scalar normaliser above sums over distance values. A probability model on neighbouring trees needs its normalisation over the trees available at each distance. For example, a conditional model for the next tree given a reference tree $T$ would use a distance penalty $F(d;\lambda,w)$ and counts $N_T(d)$ of trees at distance $d$, with normaliser
+
+$$
+Z_{\mathrm{trees}}(T,\lambda,w)
+=\sum_{T'} F\!\left(d(T,T');\lambda,w\right)
+=\sum_d N_T(d)F(d;\lambda,w).
+$$
+
+Tree-space multiplicities and their dependence on the reference topology therefore matter when interpreting the legacy factor as a topology prior. A joint mosaic prior requires normalisation over the allowed tree sequences. The current scalar calculation supplies the implemented penalty convention. The tree-space normalisation is an unresolved model question. [Martins and Kishino (2010)](references.md#recombination-model)
+
 `full_likelihood()` supplies the historical scalar score written in the distance trace and used in chain swapping. Its expression omits the `prior_kappa` terms present in `proposal_update_prior_kappa()` and uses a separate rate-prior expression. The existing regression suite validates parsing, distances, likelihood caching and output consistency. The complete stationary distribution therefore needs a separate scientific audit of the score and swap expressions. [Score implementation](https://github.com/leomrtns/recomb-biomc2/blob/main/src/update_chain_params.c)
 
 ## Metropolis updates
@@ -154,8 +164,18 @@ $$
 
 The `modal` group restricts both sums to draws with the modal breakpoint count. Candidate boundaries with no observed breakpoint receive explicit zero entries in `breakpoint-profile.tsv`. Their presence preserves the plotting coordinate system after internal summary compaction.
 
+The profile also reports direct probabilities and means, the mean distance conditional on a positive-distance draw, and weighted distance quantiles. Global files summarise breakpoint count and total tree distance and retain their full empirical mass functions. The quantile convention selects the smallest observed value whose cumulative weight reaches the requested probability. Population standard deviation uses the total draw weight as its divisor. These summaries retain sampled zeros and the original multiplicity of compacted draws. [Posterior output schemas](outputs.md)
+
 `new_mosaic_from_centroid()` selects an observed breakpoint mosaic minimising the weighted total distance to the sampled breakpoint mosaics. For each breakpoint in one mosaic, `single_distance_bp_loc()` finds its nearest breakpoint or alignment endpoint in the other mosaic. `pair_distance_bp_loc()` adds these directed distances in both directions. Ties in the weighted loss are resolved using the sampled total tree discrepancy. The selected estimate is a medoid under this breakpoint-location loss.
 
 `new_mosaic_from_quantile()` uses the modal breakpoint count $K$, partitions pooled breakpoint mass into $K$ equal-mass regions, and selects the median boundary in each region. It also stores central quantile endpoints and reserves distinct boundaries for the resulting mosaic segments. `create_mosaic_topology_distribution()` pools the weighted topology frequencies within each estimated mosaic segment.
 
 The R script divides the TSV counts by their group weight and draws the posterior mean discrepancy and breakpoint probabilities. Within each equal-mass region, it marks its median and the central 95% of its pooled mass. These intervals summarise pooled breakpoint signal within a region. The plot contains the all-draw and modal-count panels. `recSequences.txt` and the optional dSPR leaf-frequency output come from comparing neighbouring representative trees and recording the approximate reconstruction's pruning choices.
+
+## Interpretation and further model work
+
+A weighted dSPR penalty directly expresses the intended regularisation of neighbouring topologies. The topology prior's tree-space normalisation and the historical combined score above require further theoretical review. The current segment rate and $\kappa$ parameters have shared hypermeans with conditional independence across segments. Neighbour regularisation of evolutionary rates is a further model specification to develop alongside topology regularisation.
+
+Partition reduction would use stretches with weak information about topology to reduce computational work. Its criterion should assess topology information and the available support for locating changes. The existing fixed candidate lattice and segment-specific evolutionary parameters determine both the likelihood and prior factors, so a revised partition scheme requires its own statistical definition.
+
+A small posterior breakpoint probability describes inference under the fitted model. Its interpretation depends on whether the local alignment can distinguish competing trees and locate a change. Lack of an inferred breakpoint and lack of local observability have different evidential meanings. The exported summaries quantify posterior draws and their uncertainty. Local detectability requires a separate analysis of topology information and its resolution. [Posterior outputs](outputs.md)

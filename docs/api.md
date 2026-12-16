@@ -40,14 +40,16 @@ The execution directory is the base for relative input and output paths. Passing
 | `biomc2_context_free(context)` | Release an idle context. Join all workers and finish callbacks before releasing it. |
 | `biomc2_context_set_logger(context, callback, data)` | Configure the synchronous receiver and opaque caller data while the context is idle. The caller owns `data`. |
 | `biomc2_context_runtime(context)` | Borrow the context's Curupixa runtime for logger configuration. The context retains ownership. |
-| `biomc2_execute(context, command, argc, argv, directory)` | Run the selected command and return a `crpx_status`. Restart the calculation's seeded stream for each call and release call-owned resources on failure. |
+| `biomc2_execute(context, command, argc, argv, directory)` | Run the selected command and return a `crpx_status`. Restart the calculation's effective seeded stream for each call and release call-owned resources on failure. |
 
 | Selector | Command-line arguments after `argv[0]` |
 | --- | --- |
-| `BIOMC2_SAMPLER` | `control_file` |
+| `BIOMC2_SAMPLER` | `[config_file]`, `--config FILE` and explicit sampler options. |
 | `BIOMC2_SUMMARY` | `posterior_trees posterior_distances [guide_trees]` |
 | `BIOMC2_SPRDIST` | `trees_1 trees_2 [dspr\|rf\|hdist]` |
 | `BIOMC2_DISTANCE` | `tree_file number_of_replicates` |
+
+The sampler accepts YAML, legacy controls and command-line overrides through the same execution entry point. Configuration precedence is defaults, file and CLI overrides. Information options such as `--help`, `--version` and `--print-config` deliver text through the logger callback. [Configuration and CLI](configuration.md)
 
 ## Diagnostics
 
@@ -63,6 +65,6 @@ Use a distinct context and output directory for every concurrent calculation. Th
 
 All commands use fixed relative output filenames, including `post.tree`, `post.dist` and `breakpoint-profile.tsv`. Separate execution directories give independent calculations separate output files. The caller must also ensure that input files remain stable while a calculation reads them.
 
-Each call starts from the context seed. Reusing a context with identical inputs and control parameters reproduces its random draws for a given implementation and Curupixa revision. The current dependency follows upstream `main`, so record the actual dependency commit and generator with published results. [Curupixa integration](curupixa.md)
+The context seed supplies the default for each call. An explicit sampler seed in a configuration or CLI option overrides it for that execution. Explicit sampler seed zero is deterministic. `biomc2_context_new(0)` obtains an entropy-derived seed once and retains it for repeatable calls through that context. Reusing a context with identical inputs and effective seed reproduces its random draws for a given implementation and Curupixa revision. The current dependency follows upstream `main`, so record the actual dependency commit and generator with published results. [Curupixa integration](curupixa.md)
 
 Context configuration and release require an idle context. The borrowed Curupixa pointer is valid until its owning context is freed. Sharing a runtime destination between independent contexts can interleave their messages. Synchronise the receiver's own shared data when several threads use it.

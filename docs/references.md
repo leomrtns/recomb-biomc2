@@ -37,3 +37,7 @@ The historical sampler used a combined Tausworthe generator described by Pierre 
 
 - David R. Maddison, David L. Swofford and Wayne P. Maddison (1997). *NEXUS. An extensible file format for systematic information*. Systematic Biology 46(4), 590–621. Describes NEXUS blocks, commands, tree declarations and taxon translation. [DOI 10.1093/sysbio/46.4.590](https://doi.org/10.1093/sysbio/46.4.590)
 - Charles Semple and Mike Steel (2003). *Phylogenetics*. Oxford University Press. Background on binary phylogenetic trees and Newick representations.
+
+## Posterior descriptive statistics
+
+- Rob J. Hyndman and Yanan Fan (1996). *Sample quantiles in statistical packages*. The American Statistician 50(4), 361–365. The exported integer quantiles use the inverse empirical-CDF convention described as type 1. [DOI 10.1080/00031305.1996.10473566](https://doi.org/10.1080/00031305.1996.10473566)

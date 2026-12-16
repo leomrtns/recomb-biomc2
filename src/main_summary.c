@@ -32,6 +32,7 @@ biomc2_summary_main (int argc, char **argv)
 
   sm = read_summary_from_file (argv[1], argv[2]);
 	write_breakpoint_profile (sm);
+  write_posterior_summaries (sm);
 //  calculate_distance_matrix_bp_loc (sm);
   m1 = new_mosaic_from_centroid (sm);
   m2 = new_mosaic_from_quantile (sm, 0.5);

@@ -35,7 +35,7 @@ void print_initial_info(chain_data chain, int interval);
 void print_header (void);
 void set_frequency_to_zero (acceptance_frequency *afreq);
 void print_acceptance_rates (chain_data chain, acceptance_frequency *afreq);
-void estimate_time (int seconds, double ntimes);
+void estimate_time (clock_t ticks, double ntimes);
 void mcmc_setup_initial_values (chain_data chain);
 void mcmc_set_temperature (chain_data chain1, chain_data chain2, int *i, int *j);
 void mcmc_forward_backward (chain_data chain, int *iter, acceptance_frequency *afreq, convergence C);
@@ -48,19 +48,28 @@ void sample_to_output_file (chain_data chain_file, chain_data chain, int *j);
 void open_output_files (chain_data chain);
 void close_output_files (chain_data chain);
 
-void 
+void
 run_sampler (char *filename)
 {
-  int i, j, time_estim = 0, interval;
+  char *arguments[] = {"biomc2", "--config", filename};
+  biomc2_config *config = biomc2_config_load (3, arguments);
+  run_sampler_from_config (config);
+  biomc2_config_free (config);
+}
+
+void
+run_sampler_from_config (const biomc2_config *config)
+{
+  int i, j, interval;
 //  int n_mini_bkp, n_cycles_bkp;
 //  double kT_mini_bkp, kT_cycles_bkp;
-  clock_t time0, time1;
+  clock_t time0, time1, time_estim = 0;
   acceptance_frequency cold_freq, heat_freq;
   chain_data chain1, chain2;
   convergence C_cold, C_heat;
 
-  chain1 = new_chain_data_from_file (filename);
-  chain2 = new_chain_data_from_file (filename);
+  chain1 = new_chain_data_from_config (config);
+  chain2 = new_chain_data_from_config (config);
 
   setup_acceptance_names ();
   mcmc_setup_initial_values (chain1);
@@ -68,7 +77,6 @@ run_sampler (char *filename)
 
   time1 = clock ();
 
-  if (chain1->nsamples < 1) biomc2_error ("nsamples must be positive");
   interval = MAX (1, chain1->ngen/chain1->nsamples);
   chain1->nsamples = chain1->ngen / interval;
   chain2->nsamples = chain1->nsamples;
@@ -105,7 +113,7 @@ run_sampler (char *filename)
 		
 		time0 = time1; time1 = clock (); 
 
-    printf ("\n[warm-up] iteration %5d, %8.4f secs, ", i*(j-1), (double)(time1-time0)/(double)CLOCKS_PER_SEC);
+    printf ("\n[warm-up] iteration %5lld, %8.4f secs, ", (long long)i * (j - 1), (double)(time1-time0)/(double)CLOCKS_PER_SEC);
     printf ("cooling scheme (1/temperature): %f - %f \n", chain1->beta_zero, chain1->beta_n);
 		print_header ();
     printf ("ch 1: "); print_acceptance_rates (chain1, &cold_freq);
@@ -113,7 +121,7 @@ run_sampler (char *filename)
 		set_frequency_to_zero ( &cold_freq);
 		set_frequency_to_zero ( &heat_freq);
 
-		time_estim += (int)(time1 - time0);
+		time_estim += time1 - time0;
 	} // Warm-up 
 
 /*  
@@ -126,7 +134,7 @@ run_sampler (char *filename)
 */
 
 	printf ("\nEstimated time to completion : "); 
-  estimate_time ( time_estim, (double)(chain1->ngen + (5 * chain1->burnin))/(double)(5 * chain1->warmup) );
+  estimate_time (time_estim, (chain1->ngen + 5. * chain1->burnin) / (5. * chain1->warmup));
 	printf ("\n\n");
   time_estim = 0;
   chain1->kT = chain2->kT = 1.;
@@ -150,20 +158,20 @@ run_sampler (char *filename)
       mcmc_forward_backward (chain2, &j, &heat_freq, NULL);
     }
     time0 = time1; time1 = clock (); 
-    printf ("\n[burn-in] iteration %5d, %8.4f secs\n", i*(j-1), (double)(time1-time0)/(double)CLOCKS_PER_SEC);
+    printf ("\n[burn-in] iteration %5lld, %8.4f secs\n", (long long)i * (j - 1), (double)(time1-time0)/(double)CLOCKS_PER_SEC);
     print_header ();
     printf ("ch 1: "); print_acceptance_rates (chain1, &cold_freq);
     printf ("ch 2: "); print_acceptance_rates (chain2, &heat_freq);
     set_frequency_to_zero ( &cold_freq);
     set_frequency_to_zero ( &heat_freq);
-    time_estim += (int)(time1 - time0);
+    time_estim += time1 - time0;
   }
   C_cold = prepare_convergence (chain1);
   C_heat = prepare_convergence (chain2);
 
   printf ("\nEstimated time to completion : "); 
   //	estimate_time ( time_estim, (double)(chain1->ngen)/(double)(10 * chain1->warmup) );
-  estimate_time ( time_estim, (double)(chain1->ngen)/(double)(5 * chain1->burnin) );
+  estimate_time (time_estim, chain1->ngen / (5. * chain1->burnin));
   printf ("\n\n");
 
 	/* main sampler iteration */
@@ -206,7 +214,7 @@ run_sampler (char *filename)
 			time1 = clock ();
 			
 			printf ("\n[main sampler] iteration %d, remaining time : ", j);
-			estimate_time ( (int)(time1 - time0), (double)((chain1->ngen - j) * 20)/(double)(chain1->ngen) );
+			estimate_time (time1 - time0, (chain1->ngen - j) * 20. / chain1->ngen);
 			printf ("\n");
 			print_header ();
 
@@ -288,13 +296,13 @@ print_acceptance_rates (chain_data chain, acceptance_frequency *afreq)
 }
 
 void
-estimate_time (int seconds, double ntimes)
+estimate_time (clock_t ticks, double ntimes)
 {
-	seconds = (int)(((double)(seconds) * ntimes)/(double)(CLOCKS_PER_SEC));
-	if (seconds > 86400) { printf ("%2d d ", seconds/86400); seconds = (seconds%86400); }
-	if (seconds > 3600)  { printf ("%2d h ", seconds/3600);  seconds = (seconds%3600); }
-	if (seconds > 60)    { printf ("%2d m ", seconds/60);    seconds = (seconds%60); }
-	printf ("%2d sec ", seconds); 
+  double seconds = trunc (ticks * ntimes / CLOCKS_PER_SEC);
+  if (seconds > 86400) { printf ("%2.0f d ", trunc (seconds / 86400)); seconds = fmod (seconds, 86400); }
+  if (seconds > 3600)  { printf ("%2.0f h ", trunc (seconds / 3600));  seconds = fmod (seconds, 3600); }
+  if (seconds > 60)    { printf ("%2.0f m ", trunc (seconds / 60));    seconds = fmod (seconds, 60); }
+  printf ("%2.0f sec ", seconds);
 }
 
 void

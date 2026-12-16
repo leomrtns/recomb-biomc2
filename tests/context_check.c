@@ -102,6 +102,17 @@ write_controls (const char *directory, const char *tree, const char *alignment)
   fprintf (file, "treefile = %s\nseqfile = %s\nmetric = rf\nmaxdist = 8\n"
            "nsegments = 4\nngen = 40\nnsamples = 10\nwarmup = 1\nburnin = 1\n", tree, alignment);
   require (!fclose (file), "close sampler control");
+  make_path (path, sizeof path, directory, "short.yaml");
+  file = fopen (path, "w");
+  require (file != NULL, "create YAML sampler configuration");
+  fprintf (file, "treefile: '%s'\nseqfile: '%s'\nmetric: dspr\nmaxdist: 8\n"
+           "nsegments: 4\nngen: 40\nnsamples: 10\nwarmup: 1\nburnin: 1\nseed: 999\n", tree, alignment);
+  require (!fclose (file), "close YAML configuration");
+  make_path (path, sizeof path, directory, "invalid.yaml");
+  file = fopen (path, "w");
+  require (file != NULL, "create malformed YAML configuration");
+  fputs ("ngen: [40]\n", file);
+  require (!fclose (file), "close malformed YAML configuration");
   make_path (path, sizeof path, directory, "invalid.ctrl");
   file = fopen (path, "w");
   require (file != NULL, "create malformed control");
@@ -254,6 +265,45 @@ check_reproducible (biomc2_context *context, biomc2_command command, const char 
   free (second);
 }
 
+/*! Compare API calls across formats and overrides. Parser failures must release
+ * their allocations, and a per-call seed must preserve the context default. */
+static void
+check_configuration (biomc2_context *context, receiver *sink, const char *directory)
+{
+  char *legacy[] = {"biomc2", "short.ctrl"};
+  require (biomc2_execute (context, BIOMC2_SAMPLER, 2, legacy, directory) == CRPX_OK,
+           "legacy configuration succeeds through API");
+  char *baseline = read_output (directory, "post.dist");
+  char *yaml[] = {"biomc2", "--config", "short.yaml", "--metric", "rf", "--seed=42"};
+  require (biomc2_execute (context, BIOMC2_SAMPLER, 6, yaml, directory) == CRPX_OK,
+           "YAML and explicit overrides succeed through API");
+  char *yaml_trace = read_output (directory, "post.dist");
+  char *overridden[] = {"biomc2", "short.ctrl", "--seed", "42"};
+  require (biomc2_execute (context, BIOMC2_SAMPLER, 4, overridden, directory) == CRPX_OK,
+           "legacy configuration accepts explicit API overrides");
+  char *legacy_trace = read_output (directory, "post.dist");
+  require (!strcmp (yaml_trace, legacy_trace), "formats and overrides yield identical seeded traces");
+  free (yaml_trace);
+  free (legacy_trace);
+  require (biomc2_execute (context, BIOMC2_SAMPLER, 2, legacy, directory) == CRPX_OK,
+           "context remains reusable after explicit seed override");
+  char *restored = read_output (directory, "post.dist");
+  require (!strcmp (baseline, restored), "per-call configuration preserves the context seed");
+  free (baseline);
+  free (restored);
+
+  char *invalid[] = {"biomc2", "--config", "invalid.yaml"};
+  for (int attempt = 0; attempt < 10; attempt++) {
+    reset_receiver (sink);
+    require (biomc2_execute (context, BIOMC2_SAMPLER, 3, invalid, directory) == CRPX_ERROR_PARSE,
+             "malformed YAML returns a recoverable parse error");
+    require (sink->errors > 0, "YAML errors reach the context receiver");
+  }
+  char *print[] = {"biomc2", "--print-config"};
+  require (biomc2_execute (context, BIOMC2_SAMPLER, 2, print, directory) == CRPX_OK,
+           "configuration inspection succeeds through API");
+}
+
 typedef struct {
   pthread_mutex_t mutex;
   pthread_cond_t condition;
@@ -285,6 +335,7 @@ run_worker (void *data)
   for (int iteration = 0; iteration < 10; iteration++)
     check_sprdist (context, &sink, input->tree, input->directory);
   check_reproducible (context, BIOMC2_SAMPLER, "short.ctrl", input->directory, "post.dist");
+  check_configuration (context, &sink, input->directory);
   biomc2_context_free (context);
   return NULL;
 }
@@ -294,7 +345,7 @@ static void
 remove_directory (const char *directory)
 {
   static const char *const files[] = {
-    "short.ctrl", "invalid.ctrl", "missing-sequence.ctrl", "recomb_leaves.txt",
+    "short.ctrl", "short.yaml", "invalid.yaml", "invalid.ctrl", "missing-sequence.ctrl", "recomb_leaves.txt",
     "post.dist", "post.tree", "spr.trees"
   };
   char path[1024];
@@ -362,6 +413,7 @@ main (int argc, char **argv)
   sink.invoke_nested = false;
   check_reproducible (outer, BIOMC2_DISTANCE, argv[1], directories[0], "spr.trees");
   check_reproducible (outer, BIOMC2_SAMPLER, "short.ctrl", directories[0], "post.dist");
+  check_configuration (outer, &sink, directories[0]);
   biomc2_context_free (outer);
   biomc2_context_free (nested);
 

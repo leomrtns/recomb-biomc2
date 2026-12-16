@@ -1,5 +1,7 @@
 - [Overview](README.md)
 - [Build and dependencies](build.md)
+- [Configuration and CLI](configuration.md)
+- [Posterior outputs](outputs.md)
 - [Statistical methods](methods.md)
 - [Runtime API](api.md)
 - [Curupixa migration](curupixa.md)

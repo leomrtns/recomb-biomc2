@@ -26,7 +26,6 @@
  */
 
 #include "chain_data.h"
-#include <limits.h>
 
 /* Immutable labels require no initialisation step when chains start together. */
 const char *const acceptance_names[AFREQSIZE] = {
@@ -62,7 +61,6 @@ const char *const a_names[AFREQSIZE] = {
 
 /* local function prototypes */
 
-void read_biomc_file (char *filename, chain_data chain);
 void initialize_segment_chain_data (chain_data chain, nexus_alignment a, nexus_treespace t);
 void initialize_segment_equilibrium_frequencies (chain_data chain);
 void initialize_breakpoint_chain_data (chain_data chain, nexus_alignment a);
@@ -76,57 +74,37 @@ void ln_likelihood_proposal_nodata (phylogeny p, topology t);
 void initialize_eigenvector (chain_data chain);
 
 
-chain_data 
+chain_data
 new_chain_data_from_file (char *filename)
 {
+  char *arguments[] = {"biomc2", "--config", filename};
+  biomc2_config *config = biomc2_config_load (3, arguments);
+  chain_data chain = new_chain_data_from_config (config);
+  biomc2_config_free (config);
+  return chain;
+}
+
+chain_data
+new_chain_data_from_config (const biomc2_config *config)
+{
   int i;
-	nexus_alignment a = NULL;
-	nexus_treespace t = NULL;
-	chain_data chain;
-
-  chain = 
-  (chain_data) biomc2_malloc (sizeof (struct chain_data_struct));
- 
-	/* default values */
-	chain->update_rate       = 0.5; 
-	chain->update_kappa      = 0.5; 
-  chain->update_lambda     = 0.5; 
-  chain->update_penalty    = 0.5; 
-  chain->hp_lambda_alpha   = 1.;
-  chain->hp_lambda_beta    = 1.;
-  chain->hp_penalty_alpha  = 1.;
-  chain->hp_penalty_beta   = 1.;
-  chain->hp_rate           = 1.;
-  chain->hp_kappa          = 1.;
-  chain->metric = METRIC_DSPR;
-  chain->max_distance      = -1;
-	chain->ratio_spr         = 5;
-	chain->ratio_topol_update = 1;
-	chain->beta_final        = 1.;
-	chain->kT_heat           = 0.9;
-  chain->swap_interval     = 2;
-	chain->n_cycles          = 2;
-	chain->kT_cycles         = 0.8;
-	chain->n_mini            = 2.;
-	chain->kT_mini           = 0.8;
-	chain->prior    = false;
-	chain->ngen     = 10000; 
-  chain->nsamples = 100; 
-  chain->warmup   = 100;
-  chain->burnin   = 1000;
-  chain->kT        = 1.;
-	chain->tree_filename[0] = '\0';
-	chain->seq_filename[0]  = '\0';
-
-	chain->n_segments = 0;
-	chain->treefile = NULL;
-
-	read_biomc_file (filename, chain);
-  if (strlen (chain->tree_filename) ) t = read_nexus_treespace_file (chain->tree_filename);
-  else biomc2_error ( "no TREEFILE command in control file\n");
-
-	if (strlen (chain->seq_filename) ) a = read_nexus_alignment_file (chain->seq_filename);
-  else biomc2_error ( "no SEQFILE command in control file\n");
+  chain_data chain = biomc2_malloc (sizeof *chain);
+  *chain = (struct chain_data_struct) {
+    .update_rate = config->update_rate, .update_kappa = config->update_kappa,
+    .update_lambda = config->update_lambda, .update_penalty = config->update_penalty,
+    .hp_lambda_alpha = config->hp_lambda_alpha, .hp_lambda_beta = config->hp_lambda_beta,
+    .hp_penalty_alpha = config->hp_penalty_alpha, .hp_penalty_beta = config->hp_penalty_beta,
+    .hp_rate = config->hp_rate, .hp_kappa = config->hp_kappa, .metric = config->metric,
+    .max_distance = config->max_distance, .ratio_spr = config->ratio_spr,
+    .ratio_topol_update = config->ratio_topol_update, .beta_final = config->beta_final,
+    .kT_heat = config->kT_heat, .swap_interval = config->swap_interval,
+    .n_cycles = config->n_cycles, .kT_cycles = config->kT_cycles,
+    .n_mini = config->n_mini, .kT_mini = config->kT_mini, .prior = config->prior,
+    .ngen = config->ngen, .nsamples = config->nsamples, .warmup = config->warmup,
+    .burnin = config->burnin, .n_segments = config->n_segments, .kT = 1.
+  };
+  nexus_treespace t = read_nexus_treespace_file (config->tree_path);
+  nexus_alignment a = read_nexus_alignment_file (config->sequence_path);
 
   if (a->ntax < 4 || a->nchar < 2) biomc2_error ("the sampler needs at least four taxa and two sites");
   if ((chain->n_segments < 2) || (chain->n_segments > a->nchar)) {
@@ -148,37 +126,8 @@ new_chain_data_from_file (char *filename)
 	chain->split = new_split_space (t->nleaves);
   chain->split->metric = chain->metric;
 
-  /* Establish a positive run length before deriving iteration intervals. */
-  if (chain->ngen < 20) chain->ngen = 20;
-	if (chain->ratio_spr < 1)
-    chain->ratio_spr = chain->ngen > INT_MAX / 2 ? INT_MAX : 2 * chain->ngen;
-	if (chain->ratio_topol_update < 1) chain->ratio_topol_update = 0;
-	if (chain->ratio_topol_update > chain->ngen/100) chain->ratio_topol_update = chain->ngen/100;
-
-	if (chain->kT_heat < 1.e-6) chain->kT_heat = 1.e-6;
-	if (chain->kT_heat > (1. - 1.e-8))    chain->kT_heat = 1. - 1.e-8;
-	if (chain->swap_interval > chain->ngen/100) chain->swap_interval = chain->ngen/100;
-	/* If ngen < 100 the above line will make swap_interval=0 */
-	if (chain->swap_interval < 1) chain->swap_interval = 1;
-
-  if (chain->warmup < 1) chain->warmup = 1;
-  if (chain->burnin < 1) chain->burnin = 1;
-
-  if (chain->beta_final < 1.e-4) chain->beta_final = 1.e-4;
-  if (chain->beta_final > 1.e8)  chain->beta_final = 1.e8;
-  chain->beta_zero = log ( (double)(chain->warmup) + EXP_1 );
-  chain->beta_zero = chain->beta_final/chain->beta_zero;
-  chain->acceptance_probability = &(acceptance_probability_bayesian);
-
-	/* Absurd limits */
-  if (chain->kT_cycles < 1.e-6) chain->kT_cycles = 1.e-6;
-	if (chain->kT_cycles > 1.e6)  chain->kT_cycles = 1.e6;
-	if (chain->n_cycles < 1) { chain->n_cycles = 0; chain->kT_cycles = 1.; }
-  if (chain->n_cycles > 1e4) chain->n_cycles = 1e4;
-	if (chain->kT_mini < 1.e-6) chain->kT_mini = 1.e-6;
-	if (chain->kT_mini > 1.e6)  chain->kT_mini = 1.e6;
-	if (chain->n_mini < 1)   chain->n_mini = 1;
-	if (chain->n_mini > 1e4) chain->n_mini = 1e4;
+  chain->beta_zero = chain->beta_final / log ((double)chain->warmup + EXP_1);
+  chain->acceptance_probability = acceptance_probability_bayesian;
 
 	if (chain->max_distance < 0) chain->max_distance = chain->split->inodes;
   if (chain->metric == METRIC_DSPR && chain->max_distance > chain->split->inodes) chain->max_distance = chain->split->inodes;
@@ -466,159 +415,6 @@ initialize_eigenvector (chain_data chain)
 	chain->z2[2][0] =  chain->pi[2]/chain->pi[5];
 	chain->z2[2][2] = -chain->pi[0]/chain->pi[5];
 
-}
-
-void
-read_biomc_file (char *filename, chain_data chain) 
-{
-  FILE *file;
-	char *line=NULL, *needle_tip, command[32];
-	size_t linelength = 0;
-
-  file = biomc2_fopen (filename, "r");
-
-	/* the variable *line should point always to the same value (no line++ or
-	 * alike) */
-  while (biomc2_getline (&line, &linelength, file) != -1) {
-    line = remove_nexus_comments (&line, &linelength, file);
-		/* do not parse empty lines ( = "\n\0") */	
-		if ((needle_tip = strchr (line, '='))) {
-      char *start = line, *end = needle_tip;
-      while (isspace ((unsigned char)*start)) start++;
-      while (end > start && isspace ((unsigned char)end[-1])) end--;
-      if (end == start || (size_t)(end-start) >= sizeof command)
-        biomc2_error ("invalid control parameter name");
-      memcpy (command, start, end-start);
-      command[end-start] = '\0';
-			/* read hyperprior information */
-	
-			if (!strcasecmp (command, "RATE")) {
-				needle_tip++; // Exp(rate) => E[x] = rate
-				if ((sscanf (needle_tip, " %lf ", &chain->hp_rate)) != 1)	
-          biomc2_error ( "could not read RATE information (it should be a single float or integer number)\n");
-			}
-
-			else if (!strcasecmp (command, "KAPPA")) {
-				needle_tip++; // Exp(kappa) => E[x] = kappa
-				if ((sscanf (needle_tip, " %lf ", &chain->hp_kappa)) != 1)	
-          biomc2_error ( "could not read KAPPA information (it should be a single float or integer number)\n");
-			}
-
-			else if (!strcasecmp (command, "METRIC")) {
-        char name[32], trailing;
-        if (sscanf (needle_tip + 1, " %31s %c", name, &trailing) != 1)
-          biomc2_error ("expected metric = dspr, rf or hdist");
-        chain->metric = parse_tree_metric (name);
-      }
-      else if (!strcasecmp (command, "DISTANCE")) {
-				needle_tip++; // gamma (a,b) -> E[x] = a/b 
-        if ((sscanf (needle_tip, " %lf %lf ", &(chain->hp_lambda_alpha), &(chain->hp_lambda_beta))) != 2)	
-          biomc2_error ( "could not read DISTANCE information (it should be _two_ float or integer numbers, one for alpha and one for beta)\n");
-			}
-
-			else if (!strcasecmp (command, "TREEFILE")) {
-				needle_tip++;
-        if ((sscanf (needle_tip, " %511s ", chain->tree_filename)) != 1)
-					biomc2_error ( "could not read TREEFILE information (it should be a single file name without spaces or non-standard characters)\n");
-			}
-
-			else if (!strcasecmp (command, "SEQFILE")) {
-				needle_tip++;
-				if ((sscanf (needle_tip, " %511s ", chain->seq_filename)) != 1)
-					biomc2_error ( "could not read SEQFILE information (it should be a single file name without spaces or non-standard characters)\n");
-			}
-
-			else if (!strcasecmp (command, "NGEN")) {
-				needle_tip++;
-				if ((sscanf (needle_tip, " %d ", &chain->ngen)) != 1)	
-          biomc2_error ( "could not read NGEN information (it should be a single, integer value)\n");
-			}
-
-			else if (!strcasecmp (command, "WARMUP")) {
-				needle_tip++;
-				if ((sscanf (needle_tip, " %d ", &chain->warmup)) != 1)	
-					biomc2_error ( "could not read WARMUP information (it should be a single, integer value)\n");
-			}
-
-			else if (!strcasecmp (command, "NSAMPLES")) {
-				needle_tip++;
-				if ((sscanf (needle_tip, " %d ", &(chain->nsamples))) != 1)	
-					biomc2_error ( "could not read NSAMPLES information (it should be a single, integer value)\n");
-			}
-
-			else if (!strcasecmp (command, "BURNIN")) {
-				needle_tip++;
-        if ((sscanf (needle_tip, " %d ", &(chain->burnin))) != 1)	
-          biomc2_error ( "could not read BURNIN information (it should be a single, integer value)\n");
-			}
-
-			else if (!strcasecmp (command, "NSEGMENTS")) {
-				needle_tip++;
-				if ((sscanf (needle_tip, " %d ", &(chain->n_segments))) != 1)	
-          biomc2_error ( "could not read NSEGMENTS information (it should be a single, integer number)\n");
-			}
-
-			else if (!strcasecmp (command, "PRIOR")) {
-				needle_tip++;
-				int prior;
-        if (sscanf (needle_tip, " %d ", &prior) != 1 || (prior != 0 && prior != 1))
-					biomc2_error ( "could not read PRIOR information (it should be a single, integer number)\n");
-        chain->prior = prior;
-			}
-
-			else if (!strcasecmp (command, "UPDATE")) {
-				needle_tip++;
-				if ((sscanf (needle_tip, " %lf %lf %lf %lf ", &(chain->update_rate), &(chain->update_kappa), 
-                     &(chain->update_lambda), &(chain->update_penalty))) != 4)	
-          biomc2_error ( "could not read UPDATE information (it should be _four_ real numbers); Try removing the line with \"update\")\n");
-			}
-
-      else if (!strcasecmp (command, "PENALTY")) {
-        needle_tip++;
-        if ((sscanf (needle_tip, " %lf %lf ", &(chain->hp_penalty_alpha), &(chain->hp_penalty_beta))) != 2)	
-          biomc2_error ( "could not read PENALTY information (it should be _two_ float or integer numbers, one for alpha and one for beta)\n");
-      }
-
-      else if (!strcasecmp (command, "MAXDIST")) {
-        needle_tip++;
-        if ((sscanf (needle_tip, " %d ", &(chain->max_distance)) ) != 1)	
-          biomc2_error ( "could not read MAXDIST information\n");
-			}
- 
-      else if (!strcasecmp (command, "PROPOSAL")) {
-        needle_tip++;
-				if ((sscanf (needle_tip, " %d %d ", &(chain->ratio_spr), &(chain->ratio_topol_update) ) ) != 2)
-          biomc2_error ( "could not read PROPOSAL information\n");
-			}
-
-			else if (!strcasecmp (command, "ANNEAL") || !strcasecmp (command, "ANNEALING")) {
-        needle_tip++;
-				if ((sscanf (needle_tip, " %lf ", &(chain->beta_final)) ) != 1)	
-          biomc2_error ( "could not read ANNEAL information\n");
-			}
-
-      else if (!strcasecmp (command, "MC3")) {
-        needle_tip++;
-				if ((sscanf (needle_tip, " %lf %d ", &(chain->kT_heat), &(chain->swap_interval)) ) != 2)	
-          biomc2_error ( "could not read MC3 information\n");
-			}
-
-      else if (!strcasecmp (command, "AWADHI")) {
-        needle_tip++;
-				if ((sscanf (needle_tip, " %lf %d ", &(chain->kT_cycles), &(chain->n_cycles)) ) != 2)	
-          biomc2_error ( "could not read AWADHI information\n");
-			}
-
-			else if (!strcasecmp (command, "MINISAMPLER")) {
-        needle_tip++;
-				if ((sscanf (needle_tip, " %lf %d ", &(chain->kT_mini), &(chain->n_mini)) ) != 2)	
-          biomc2_error ( "could not read MINISAMPLER information\n");
-			}
-
-		} // if (line)
-	} //while (biomc2_getline)
-	fclose (file);
-	if (line) free (line);
 }
 
 void

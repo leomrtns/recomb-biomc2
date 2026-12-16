@@ -142,8 +142,11 @@ void del_summary (summary sm);
 mosaic new_mosaic (int n_breakpoints);
 void del_mosaic (mosaic m);
 
-/* from summary_plot.c */
+/* from summary_profile.c */
+/*! Export weighted breakpoint probabilities and integer distance quantiles. */
 void write_breakpoint_profile (summary sm);
+/*! Export global count/distance posterior statistics and discrete probabilities. */
+void write_posterior_summaries (summary sm);
 
 
 /* from summary_cluster.c */

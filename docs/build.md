@@ -2,6 +2,8 @@
 
 Use CMake 3.16 or newer, a C17 compiler, Git and the system mathematics library on Linux or macOS. Python 3.10 or newer runs the regression tests. Base R enables the PDF plotting checks and the installed `biomc2.plot` command. Tests exercise the installed command interfaces, numerical likelihood checks and synthetic trees spanning multiple 64-bit words.
 
+LibYAML supplies YAML parsing. CMake reuses a parent-provided YAML target or discovers an installed development package through its CMake package, `pkg-config` or standard library/header paths. When those are unavailable, it retrieves the current `yaml/libyaml` `master` branch with FetchContent. `FETCHCONTENT_SOURCE_DIR_LIBYAML` can supply the source for that fallback. Installed static API consumers discover LibYAML for their link requirements, while shared installations use the linked runtime library.
+
 ## Automatic dependency retrieval
 
 From the biomc2 checkout, configure a separate build directory and run the existing regression suite.

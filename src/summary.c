@@ -171,6 +171,11 @@ read_summary_dist_from_file (summary sm, char *distfile)
       biomc2_error ("could not read initial info for sample on line %d of post.dist file\n", i+3);
     if (sm->nCOP[sm->n_samples] < 0 || sm->nCOP[sm->n_samples] >= sm->n_segments)
       biomc2_error ("invalid breakpoint count in sample %d", sm->n_samples + 1);
+    if (sm->nSPR[sm->n_samples] < 0 || !isfinite (sm->LnL[sm->n_samples]) ||
+        !isfinite (sm->prior_rate[sm->n_samples]) || !isfinite (sm->prior_kappa[sm->n_samples]))
+      biomc2_error ("invalid posterior values in sample %d", sm->n_samples + 1);
+    /* Summary counts and distributions must describe the same sampled mosaic. */
+    long long total_distance = 0;
     prev = 0;
     first_char = line_read;
     for (j=0; j < sm->nCOP[sm->n_samples]; j++) {
@@ -182,6 +187,7 @@ read_summary_dist_from_file (summary sm, char *distfile)
                       sm->n_samples+3);
       if (counter >= sm->n_index || i1 < prev || i1 >= sm->n_segments-1 || i2 < 1)
         biomc2_error ("inconsistent tree and distance files at sample %d", sm->n_samples + 1);
+      total_distance += i2;
       for (k = prev; k <i1; k++) { 
         sm->topol[k][sm->n_samples] = sm->t_index[counter];
         sm->dSPR[k][sm->n_samples]  = 0;
@@ -191,6 +197,8 @@ read_summary_dist_from_file (summary sm, char *distfile)
       prev = i1+1;
       counter++;
     }
+    if (strchr (first_char, '|') || total_distance != sm->nSPR[sm->n_samples])
+      biomc2_error ("distance total or breakpoint count disagrees with sample %d", sm->n_samples + 1);
     if (counter >= sm->n_index) biomc2_error ("missing tree at sample %d", sm->n_samples + 1);
     for (k = prev; k <sm->n_segments-1; k++) { 
       sm->topol[k][sm->n_samples] = sm->t_index[counter];
@@ -314,15 +322,15 @@ void
 remove_duplicate_segments_from_summary (summary sm)
 {
   int i, j, *pivot, n_segments_original = sm->n_segments;
-  int freq[n_segments_original-1];
+  bool *has_change = biomc2_malloc ((size_t)(n_segments_original - 1) * sizeof *has_change);
 
-  for (i=0; i < sm->n_segments-1; i++) freq[i] = 0;
+  for (i=0; i < sm->n_segments-1; i++) has_change[i] = false;
 
   for (i=0; i < sm->n_segments-1; i++)
     for (j=0; j < sm->n_samples; j++)
-      freq[i] += sm->dSPR[i][j];
+      has_change[i] |= sm->dSPR[i][j] > 0;
 
-  for (i = sm->n_segments-2; i >= 0; i--) if (!freq[i]) {
+  for (i = sm->n_segments-2; i >= 0; i--) if (!has_change[i]) {
     /* shift segments to the "left" (considering the transposed matrix), removing segment [i+1] */
 
     /* dSPR[i] is redundant */
@@ -345,6 +353,7 @@ remove_duplicate_segments_from_summary (summary sm)
 
     sm->n_segments--;
   }
+  free (has_change);
 
   /* If the number of segments is reduced, free the unused memory */
   if (sm->n_segments < n_segments_original) {

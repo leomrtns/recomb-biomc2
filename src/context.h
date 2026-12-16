@@ -46,6 +46,8 @@ crpx_global_t biomc2_context_runtime (biomc2_context *context);
  * concurrently with separate output directories. Concurrent or nested use of
  * the same context returns INVALID_ARGUMENT. All call-owned memory and streams
  * are released on failure. Completed output files remain available to callers.
+ * Sampler arguments support legacy controls, YAML, and explicit CLI overrides.
+ * A sampler --seed override affects this call. Explicit zero is reproducible.
  */
 crpx_status biomc2_execute (biomc2_context *context, biomc2_command command,
                             int argc, char *const argv[], const char *directory);

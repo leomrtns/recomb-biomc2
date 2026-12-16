@@ -31,6 +31,7 @@
 #define _biomc2_chain_data_h
 
 #include "linked_topol.h"
+#include "sampler_config.h"
 
 #define AFREQSIZE 13
 
@@ -109,11 +110,6 @@ struct chain_data_struct
 	double kT;
 
   /* MCMC parameters (from control file) */
-
-  /*! \brief File name with tree topologies. */
-  char tree_filename[512];
-  /*! \brief File name with sequence data. */
-  char seq_filename[512];
 
   /*! \brief Maximum distance between topologies in the modified Poisson distribution of Bayesian model. */
   int max_distance;
@@ -194,6 +190,7 @@ struct chain_data_struct
 /* Global function prototypes */
 
 chain_data new_chain_data_from_file (char *filename);
+chain_data new_chain_data_from_config (const biomc2_config *config);
 void del_chain_data (chain_data p);
 /*! \brief Bayesian acceptance probability. */
 bool acceptance_probability_bayesian (chain_data chain, double *acceptance, double *transition);

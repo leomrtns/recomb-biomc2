@@ -1,0 +1,29 @@
+# Copyright (C) 2026 Leonardo de Oliveira Martins
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Configure the supplied eight-taxon example with a reproducible random seed.
+# Resolve these input paths from the directory in which biomc2 runs.
+treefile: paup.tre
+seqfile: paup.nexus
+seed: 1729
+
+metric: dspr
+maxdist: 5
+nsegments: 64
+
+ngen: 10000
+nsamples: 100
+warmup: 100
+burnin: 1000
+prior: false
+
+rate: 0.1
+kappa: 2.0
+distance: [1, 64]
+penalty: [1, 1]
+
+update: [1, 1, 1, 1]
+proposal: [10, 2]
+annealing: 2.0
+mc3: [0.6, 1]
+awadhi: [0.9, 5]
+minisampler: [0.9, 5]

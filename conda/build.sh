@@ -10,6 +10,7 @@ cmake -S "$SRC_DIR" -B "$biomc2_build_dir" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" \
   -DCMAKE_INSTALL_LIBDIR=lib \
+  -DCMAKE_PREFIX_PATH="$PREFIX" \
   -DBUILD_SHARED_LIBS=OFF
 cmake --build "$biomc2_build_dir" --parallel "${CPU_COUNT:-1}"
 ctest --test-dir "$biomc2_build_dir" --output-on-failure

@@ -18,6 +18,8 @@ Version 2 supports trees spanning multiple 64-bit words and offers RF and Hdist 
 
 The C executables are `biomc2`, `biomc2.summarise`, `biomc2.distance` and `biomc2.sprdist`. The fifth command, `biomc2.plot`, is an R script installed alongside them. With R on `PATH`, the regression suite also verifies PDF generation. Linux and macOS are the intended platforms.
 
+YAML parsing uses LibYAML. CMake discovers an installed development package or automatically retrieves its current upstream source when needed.
+
 ## Compile and install
 
 The default build retrieves the latest Curupixa `main` branch through CMake `FetchContent`. No release tag or commit is fixed in the build configuration.
@@ -63,8 +65,8 @@ The supplied `example/` contains the alignment, initial tree, control file and a
 ```sh
 mkdir example-run
 cd example-run
-cp ../example/paup.nexus ../example/paup.tre ../example/ctrl.biomc2 .
-biomc2 ctrl.biomc2
+cp ../example/paup.nexus ../example/paup.tre ../example/analysis.yaml .
+biomc2 --config analysis.yaml
 biomc2.summarise post.tree post.dist
 biomc2.plot breakpoint-profile.tsv recomb_freq.pdf
 ```
@@ -73,13 +75,34 @@ The last command runs the R script. Check `Rscript --version` if the shell canno
 
 To draw the figure from the historical posterior sample without running MCMC, replace the sampler and summariser commands with `biomc2.summarise ../example/post.tree ../example/post.dist`. The final plotting command is the same.
 ## Sampler input
-`biomc2 control_file` reads an aligned DNA dataset and one or more initial trees. Filenames in the control file are resolved relative to the directory in which the program runs. The alignment and every tree must have the same set of taxon labels.
+`biomc2 --config analysis.yaml` reads an aligned DNA dataset and one or more initial trees. The sampler also accepts the positional file form and legacy control files, such as `biomc2 ctrl.biomc2`. Filenames in the configuration are resolved relative to the directory in which the program runs. The alignment and every tree must have the same set of taxon labels.
+
+Settings are resolved from built-in defaults, then the file, then CLI overrides. Use a flat YAML mapping with sequence values for tuple parameters. An explicit `seed` is an unsigned 64-bit value, including deterministic zero.
+
+```yaml
+treefile: paup.tre
+seqfile: paup.nexus
+seed: 1729
+metric: dspr
+distance: [1, 64]
+penalty: [1, 1]
+ngen: 10000
+nsamples: 100
+```
+
+```sh
+biomc2 --config analysis.yaml --ngen 20000 --nsamples 200 --seed 12345
+biomc2 --config analysis.yaml --seed 12345 --print-config
+biomc2 --help
+```
+
+`--print-config` writes the resolved YAML settings before opening the alignment or trees. The configuration guide lists all keys, tuple ordering and CLI syntax. [Configuration and CLI](docs/configuration.md)
 
 The alignment uses NEXUS format with a `MATRIX` block and the `INTERLEAVE` keyword. A single block containing the whole alignment is accepted. The sampler requires at least four taxa and two aligned sites. Gaps and recognised IUPAC ambiguity codes contribute the corresponding sets of possible states.
 
 The tree file uses NEXUS format. Trees must be fully bifurcating, with a trifurcation permitted at the root for an unrooted representation. A rooted representation is converted to an unrooted tree internally. The sampler selects an initial tree at random if several are provided. Branch lengths, when present, determine an initial average rate. Otherwise the initial rate is estimated from the alignment.
 ### Control file
-The required entries are `treefile` and `seqfile`. Use `name = value`, with comments in NEXUS brackets. Parameter names are case-insensitive. Filenames may contain no whitespace and are limited to 511 bytes. An example minimal control file follows.
+The required entries are `treefile` and `seqfile`. Legacy controls use `name = value`, with comments in NEXUS brackets and case-insensitive parameter names. Quote filenames containing spaces in YAML or legacy controls, and use shell quoting for CLI path arguments. An example minimal legacy control file follows.
 
 ```text
 treefile = paup.tre
@@ -140,6 +163,8 @@ The C summariser reads the posterior and estimates a centroid mosaic and a mosai
 | `mosaicTrees-MAP.tre` | Topologies along the segment-wise MAP mosaic |
 | `recSequences.txt` | Candidate pruned leaves at changes in the MAP mosaic and their totals |
 | `breakpoint-profile.tsv` | Posterior weights, breakpoint counts and distance sums for plotting or further analysis |
+| `posterior-summary.tsv` | Weighted means, population standard deviations, modes, ranges, quantiles and zero probabilities for breakpoint count and total distance |
+| `posterior-distributions.tsv` | Full weighted empirical probability mass functions for breakpoint count and total distance |
 
 Pruned leaves depend on an approximate SPR reconstruction. Several sequences of moves can explain the same pair of trees.
 
@@ -157,7 +182,7 @@ Both arguments are optional. The R script produces a PDF with two panels. The fi
 
 These intervals describe the pooled breakpoint signal within each partition. Their interpretation depends on how well the posterior separates individual breakpoint regions.
 
-The TSV contains the columns below and can also be read directly by other analysis software.
+The profile retains its original first eight columns below and can also be read directly by other analysis software.
 
 | Column | Meaning |
 | --- | --- |
@@ -171,6 +196,10 @@ The TSV contains the columns below and can also be read directly by other analys
 | `metric` | Metric recorded in the sampler trace |
 
 Divide `break_weight` by `weight` for breakpoint probability, or `distance_sum` by `weight` for posterior mean distance. Conditional groups use their own total weight. Every candidate boundary is included, even if its breakpoint count is zero.
+
+The appended columns are `break_probability`, `mean_distance`, `mean_distance_given_change`, `distance_median`, `distance_q025`, `distance_q975` and `schema_version`. Distance quantiles include zero-distance draws. The conditional mean is `NA` when no draw changes topology at the boundary. Schema version `1` also identifies the global summary and distribution files. Both contain `all` and modal-breakpoint-count groups. [Output schemas and interpretation](docs/outputs.md)
+
+These files describe the saved posterior draws. Interpreting a weak boundary signal also requires considering the alignment's local topology information and ability to locate a change. Tree-space prior normalisation, neighbouring-rate regularisation and information-based partition reduction are further model questions described in the methods guide. [Model interpretation](docs/methods.md#interpretation-and-further-model-work)
 ## Distance utilities
 `biomc2.sprdist tree1 tree2 [dspr|rf|hdist]` compares two NEXUS sets of trees on the same labelled tips. It prints a distance histogram weighted by observed tree frequencies. The default is dSPR, which also writes candidate recombinant-leaf frequencies to `recomb_leaves.txt`.
 

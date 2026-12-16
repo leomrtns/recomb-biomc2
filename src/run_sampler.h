@@ -36,4 +36,5 @@
 /* Global function prototypes */
 
 void run_sampler (char *filename);
+void run_sampler_from_config (const biomc2_config *config);
 #endif

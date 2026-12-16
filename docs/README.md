@@ -4,6 +4,8 @@ biomc2 detects changes in phylogenetic topology along an aligned DNA dataset. It
 
 The command-line programs sample the model, summarise posterior draws, compare tree sets and generate random SPR comparisons. The R command draws breakpoint profiles from the summariser's TSV output. The repository README documents input and output formats and the worked example. [Command-line reference](https://github.com/leomrtns/recomb-biomc2/blob/main/README.md)
 
+The sampler reads a flat YAML configuration or legacy controls and accepts explicit CLI overrides. The summariser exports boundary probabilities and distance quantiles together with global descriptive statistics and complete weighted count distributions. [Configuration and CLI](configuration.md) · [Posterior outputs](outputs.md)
+
 Development uses CMake and the current Curupixa `main` branch. The same dependency interface accepts a shared local checkout or an installed CMake package. Curupixa provides reusable runtime and algorithm support. The migration guide records where the sampler retains its own representation or algorithm because posterior sampling and output semantics depend on it. [Build guide](build.md) · [Curupixa integration](curupixa.md)
 
 ```mermaid

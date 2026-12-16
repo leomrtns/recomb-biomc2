@@ -15,16 +15,22 @@ requirements:
     - git
     - make
     - python >=3.10
+    - pkg-config
+  host:
+    - yaml
   run:
     - r-base
+    - yaml
 test:
   requires:
     - python >=3.10
   source_files:
     - tests/regression.py
+    - tests/config_summary.py
     - example/
   commands:
     - BIOMC2_BINDIR="$PREFIX/bin" python tests/regression.py
+    - BIOMC2_BINDIR="$PREFIX/bin" python tests/config_summary.py
 about:
   home: https://github.com/leomrtns/recomb-biomc2
   license: GPL-2.0-or-later
