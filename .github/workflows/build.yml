@@ -38,15 +38,15 @@ jobs:
         env:
           BIOMC2_SHARED: ${{ matrix.shared }}
         run: |
-          cmake -S "$RUNNER_TEMP/curupixa" -B "$RUNNER_TEMP/curupixa-build" \
+          bash .github/scripts/run-checked.sh cmake -S "$RUNNER_TEMP/curupixa" -B "$RUNNER_TEMP/curupixa-build" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/curupixa-install" \
             -DBUILD_SHARED_LIBS="$BIOMC2_SHARED" \
             -DCURUPIXA_BUILD_GENE_SPECIES=OFF \
             -DCURUPIXA_BUILD_INFERENCE=OFF \
             -DCURUPIXA_BUILD_TESTS=OFF
-          cmake --build "$RUNNER_TEMP/curupixa-build" --parallel 4
-          cmake --install "$RUNNER_TEMP/curupixa-build"
+          bash .github/scripts/run-checked.sh cmake --build "$RUNNER_TEMP/curupixa-build" --parallel 4
+          bash .github/scripts/run-checked.sh cmake --install "$RUNNER_TEMP/curupixa-build"
       - name: Configure biomc2
         env:
           BIOMC2_DEPENDENCY: ${{ matrix.dependency }}
@@ -64,42 +64,43 @@ jobs:
               dependency_options+=("-DCURUPIXA_USE_SYSTEM=ON" "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/curupixa-install")
               ;;
           esac
-          cmake -S . -B build \
+          bash .github/scripts/run-checked.sh cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/biomc2-install" \
             -DBUILD_SHARED_LIBS="$BIOMC2_SHARED" \
             "${dependency_options[@]}"
       - name: Build and test
         run: |
-          cmake --build build --parallel 4
-          ctest --test-dir build --output-on-failure
+          bash .github/scripts/run-checked.sh cmake --build build --parallel 4
+          bash .github/scripts/run-checked.sh ctest --test-dir build --output-on-failure
       - name: Test installed commands
         run: |
-          cmake --install build
-          BIOMC2_BINDIR="$RUNNER_TEMP/biomc2-install/bin" python3 tests/regression.py
-          BIOMC2_BINDIR="$RUNNER_TEMP/biomc2-install/bin" python3 tests/config_summary.py
+          bash .github/scripts/run-checked.sh cmake --install build
+          BIOMC2_BINDIR="$RUNNER_TEMP/biomc2-install/bin" bash .github/scripts/run-checked.sh python3 tests/regression.py
+          BIOMC2_BINDIR="$RUNNER_TEMP/biomc2-install/bin" bash .github/scripts/run-checked.sh python3 tests/config_summary.py
       - name: Test the installed C API package
         run: |
-          cmake -S tests/cmake/installed -B "$RUNNER_TEMP/biomc2-consumer" \
+          bash .github/scripts/run-checked.sh cmake -S tests/cmake/installed -B "$RUNNER_TEMP/biomc2-consumer" \
             "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/biomc2-install;$RUNNER_TEMP/curupixa-install"
-          cmake --build "$RUNNER_TEMP/biomc2-consumer" --parallel 4
-          ctest --test-dir "$RUNNER_TEMP/biomc2-consumer" --output-on-failure
+          bash .github/scripts/run-checked.sh cmake --build "$RUNNER_TEMP/biomc2-consumer" --parallel 4
+          bash .github/scripts/run-checked.sh ctest --test-dir "$RUNNER_TEMP/biomc2-consumer" --output-on-failure
       - name: Test parent-provided Curupixa targets
         if: matrix.dependency == 'local'
         env:
           BIOMC2_SHARED: ${{ matrix.shared }}
         run: |
-          cmake -S tests/cmake/parent -B "$RUNNER_TEMP/biomc2-parent" \
+          bash .github/scripts/run-checked.sh cmake -S tests/cmake/parent -B "$RUNNER_TEMP/biomc2-parent" \
             -DBUILD_SHARED_LIBS="$BIOMC2_SHARED" \
             -DBIOMC2_TEST_CURUPIXA_SOURCE="$RUNNER_TEMP/curupixa" \
             -DFETCHCONTENT_SOURCE_DIR_CURUPIXA="$RUNNER_TEMP/intentionally-missing"
-          cmake --build "$RUNNER_TEMP/biomc2-parent" --target biomc2_consumer --parallel 4
-          ctest --test-dir "$RUNNER_TEMP/biomc2-parent" --output-on-failure
+          bash .github/scripts/run-checked.sh cmake --build "$RUNNER_TEMP/biomc2-parent" --target biomc2_consumer --parallel 4
+          bash .github/scripts/run-checked.sh ctest --test-dir "$RUNNER_TEMP/biomc2-parent" --output-on-failure
       - name: Check shared source integrity
         if: matrix.dependency == 'local'
         run: test -z "$(git -C "$RUNNER_TEMP/curupixa" status --porcelain --untracked-files=all)"
   conda:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
@@ -113,4 +114,4 @@ jobs:
             -c conda-forge
       - name: Build package and test installed programs
         shell: micromamba-shell {0}
-        run: conda build --override-channels -c conda-forge conda
+        run: bash .github/scripts/run-checked.sh conda build --override-channels -c conda-forge conda
