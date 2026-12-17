@@ -3,6 +3,10 @@
  * Exercise recoverable API errors, callback reentrancy and independent concurrent workflows. */
 
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+/* Darwin exposes mkdtemp through its full extension namespace. */
+#define _DARWIN_C_SOURCE
+#endif
 #include "context.h"
 #include <pthread.h>
 #include <stdbool.h>
