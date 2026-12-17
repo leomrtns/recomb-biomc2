@@ -29,12 +29,17 @@ with pathlib.Path(sys.argv[1]).open("rb") as stream:
     message = stream.read(8192).decode("utf-8", errors="replace")
 message = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", message)
 message = "".join(character for character in message if character in "\n\r\t" or ord(character) >= 32)
-for original, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
-    message = message.replace(original, escaped)
-title = f"{sys.argv[3]} failed with exit code {sys.argv[2]}"
-for original, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A"), (":", "%3A"), (",", "%2C")):
-    title = title.replace(original, escaped)
-print(f"::error title={title}::{message}")
+# GitHub stores at most 4096 characters per annotation. Send the final part
+# first so terminal compiler errors remain visible even in compact summaries.
+parts = [message[start:start + 3000] for start in range(0, len(message), 3000)] or ["No output captured."]
+for index in range(len(parts) - 1, -1, -1):
+    body = parts[index]
+    for original, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+        body = body.replace(original, escaped)
+    title = f"{sys.argv[3]} failed with exit code {sys.argv[2]} (tail {index + 1}/{len(parts)})"
+    for original, escaped in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A"), (":", "%3A"), (",", "%2C")):
+        title = title.replace(original, escaped)
+    print(f"::error title={title}::{body}")
 PY
 fi
 exit "$ci_status"
